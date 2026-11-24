@@ -8,7 +8,7 @@ using MBBSFMetricsDashboard.Services;
 namespace MBBSFMetricsDashboard.Controllers;
 
 [Authorize(Roles = "Admin")]
-public class AdminController(AccountService accounts) : Controller
+public class AdminController(AccountService accounts, DashboardViewModelService dashboards) : Controller
 {
     [AllowAnonymous]
     [HttpGet]
@@ -38,7 +38,7 @@ public class AdminController(AccountService accounts) : Controller
     }
 
     [HttpGet]
-    public IActionResult Dashboard() => View(DashboardViewModelFactory.Create(canEdit: true));
+    public async Task<IActionResult> Dashboard() => View(await dashboards.CreateAsync(canEdit: true));
 
     [HttpPost]
     [ValidateAntiForgeryToken]

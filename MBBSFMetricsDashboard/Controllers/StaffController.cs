@@ -9,7 +9,7 @@ namespace MBBSFMetricsDashboard.Controllers;
 
 [Authorize(Roles = "User")]
 [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
-public class StaffController(AccountService accounts) : Controller
+public class StaffController(AccountService accounts, DashboardViewModelService dashboards) : Controller
 {
     [AllowAnonymous]
     [HttpGet]
@@ -40,7 +40,7 @@ public class StaffController(AccountService accounts) : Controller
     }
 
     [HttpGet]
-    public IActionResult Dashboard() => View(DashboardViewModelFactory.Create(canEdit: false));
+    public async Task<IActionResult> Dashboard() => View(await dashboards.CreateAsync(canEdit: false));
 
     [HttpPost]
     [ValidateAntiForgeryToken]
