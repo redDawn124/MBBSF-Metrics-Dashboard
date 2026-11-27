@@ -11,6 +11,7 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddDbContext<DashboardDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Dashboard")));
 builder.Services.AddScoped<DashboardViewModelService>();
+builder.Services.AddScoped<DashboardDataEditService>();
 builder.Services.AddSingleton<AccountService>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>

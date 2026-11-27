@@ -38,7 +38,11 @@ public class AdminController(AccountService accounts, DashboardViewModelService 
     }
 
     [HttpGet]
-    public async Task<IActionResult> Dashboard() => View(await dashboards.CreateAsync(canEdit: true));
+    public async Task<IActionResult> Dashboard(string? tab = null)
+    {
+        ViewData["ActiveTab"] = tab;
+        return View(await dashboards.CreateAsync(canEdit: true));
+    }
 
     [HttpPost]
     [ValidateAntiForgeryToken]

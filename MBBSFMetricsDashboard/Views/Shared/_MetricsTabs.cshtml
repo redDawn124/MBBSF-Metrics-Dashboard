@@ -1,11 +1,18 @@
 @model DashboardViewModel
 
+@{
+    var requestedTab = ViewData["ActiveTab"] as string;
+    var activeTab = Model.Sources.Any(source => source.Id == requestedTab)
+        ? requestedTab
+        : Model.Sources.FirstOrDefault()?.Id;
+}
+
 <div class="metrics-tabs">
     <ul class="nav nav-tabs nav-fill" id="metricsTabs" role="tablist">
         @for (var i = 0; i < Model.Sources.Count; i++)
         {
             var source = Model.Sources[i];
-            var isActive = i == 0;
+            var isActive = source.Id == activeTab;
             <li class="nav-item" role="presentation">
                 <button class="nav-link @(isActive ? "active" : null)" id="@(source.Id)-tab" type="button" role="tab"
                         data-bs-toggle="tab" data-bs-target="#@(source.Id)-pane"
@@ -20,7 +27,7 @@
         @for (var i = 0; i < Model.Sources.Count; i++)
         {
             var source = Model.Sources[i];
-            var isActive = i == 0;
+            var isActive = source.Id == activeTab;
             <div class="tab-pane fade @(isActive ? "show active" : null)" id="@(source.Id)-pane" role="tabpanel"
                  aria-labelledby="@(source.Id)-tab" tabindex="0">
                 <div id="@source.Id-dashboard-view">
@@ -33,6 +40,11 @@
                                 aria-controls="@source.Id-summary-panel" aria-expanded="false">
                             Summarize Data
                         </button>
+                        @if (Model.CanEdit)
+                        {
+                            <a asp-controller="EditData" asp-action="Index" asp-route-dataset="@source.Id"
+                               class="btn btn-outline-primary">Edit Data</a>
+                        }
                     </div>
 
                     <div class="row g-3 metrics-content-layout">

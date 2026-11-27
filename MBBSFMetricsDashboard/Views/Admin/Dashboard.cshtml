@@ -23,6 +23,11 @@
     </div>
 </div>
 
+@if (TempData["EditDataMessage"] is string editMessage)
+{
+    <p class="alert alert-success" role="status">@editMessage</p>
+}
+
 <partial name="_MetricsTabs" model="Model" />
 
 @section Scripts {
