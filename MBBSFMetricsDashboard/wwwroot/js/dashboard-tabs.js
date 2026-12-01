@@ -71,6 +71,9 @@
                 dashboardView.hidden = false;
                 openButton.setAttribute("aria-expanded", "false");
                 openButton.focus();
+                if (window.DashboardCharts) {
+                    window.DashboardCharts.resizeIn(tabPane);
+                }
             });
         });
 

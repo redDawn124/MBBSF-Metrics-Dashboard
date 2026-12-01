@@ -7,8 +7,25 @@
 
 <section class="metrics-panel h-100">
     <h2 class="metrics-panel-title">Visual data</h2>
+    @if (Model.FilterKind == DashboardFilterKind.GoogleForms)
+    {
+        <div class="google-forms-kpis" aria-label="Google Forms key metrics">
+            <article class="google-forms-kpi-card">
+                <h3>Total Interactions</h3>
+                <p data-google-forms-kpi="totalInteractions">@Model.Kpis.TotalInteractions</p>
+            </article>
+            <article class="google-forms-kpi-card">
+                <h3>Unique Mentors</h3>
+                <p data-google-forms-kpi="uniqueMentors">@Model.Kpis.UniqueMentors</p>
+            </article>
+            <article class="google-forms-kpi-card">
+                <h3>Unique Mentees</h3>
+                <p data-google-forms-kpi="uniqueMentees">@Model.Kpis.UniqueMentees</p>
+            </article>
+        </div>
+    }
     <div class="metrics-visual-shell@(Model.Charts.Count == 0 ? " metrics-empty" : "")"
-         aria-label="@Model.Name visual data">
+         aria-label="@Model.Name visual data" data-google-forms-charts="@(Model.FilterKind == DashboardFilterKind.GoogleForms ? "true" : null)">
         @if (Model.Charts.Count == 0)
         {
             <p class="text-body-secondary small mb-0">Visualization will appear here.</p>

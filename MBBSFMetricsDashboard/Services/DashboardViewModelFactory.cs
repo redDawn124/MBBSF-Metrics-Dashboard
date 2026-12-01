@@ -82,7 +82,7 @@ public static class DashboardViewModelFactory
             Sources =
             [
                 CreateCourseraSource(courseraRows, courseraSort),
-                CreateGoogleFormsSource(googleFormsRows),
+                CreateGoogleFormsSource(googleFormsRows, googleFormsRows, null, null, null),
                 CreateCognitoSource(cognitoRows)
             ]
         };
@@ -166,32 +166,79 @@ public static class DashboardViewModelFactory
         };
     }
 
-    private static MetricSourceViewModel CreateGoogleFormsSource(IReadOnlyList<GoogleFormsContact> rows)
+    public static bool IsGoogleFormsCommunicationMethodSupported(string method) =>
+        GoogleFormsCommunicationMethods.Any(option => string.Equals(option.Value, method, StringComparison.Ordinal));
+
+    public static string GoogleFormsCommunicationMethodLabel(string method) =>
+        GoogleFormsCommunicationMethods.First(option => string.Equals(option.Value, method, StringComparison.Ordinal)).Text;
+
+    public static MetricSourceViewModel CreateGoogleFormsSource(
+        IReadOnlyList<GoogleFormsContact> rows,
+        IReadOnlyList<GoogleFormsContact> allRows,
+        string? selectedMentor,
+        string? selectedCommunicationMethod,
+        int? selectedFrequency)
     {
-        var contactsByStudent = rows
+        var contactsByMentee = rows
             .GroupBy(contact => contact.MenteeName)
             .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
+            .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
-
+        var contactsByMentor = rows
+            .GroupBy(contact => contact.MentorName)
+            .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
+            .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         var contactsByMethod = rows
             .GroupBy(contact => contact.CommunicationMethod)
             .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
+            .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        var charts = selectedMentor is not null
+            ? new[]
+            {
+                CreateGoogleFormsChart("google-forms-chart-1", "Communication Method Breakdown for Mentor", "pie", "Interactions", contactsByMethod),
+                CreateGoogleFormsChart("google-forms-chart-2", "Contact Frequency by Mentee", "bar", "Interactions", contactsByMentee)
+            }
+            : selectedCommunicationMethod is not null
+                ? new[]
+                {
+                    CreateGoogleFormsChart("google-forms-chart-1", "Interaction Count by Mentor", "bar", "Interactions", contactsByMentor),
+                    CreateGoogleFormsChart("google-forms-chart-2", "Interaction Count by Mentee", "bar", "Interactions", contactsByMentee)
+                }
+                : selectedFrequency.HasValue
+                    ? new[]
+                    {
+                        CreateGoogleFormsChart("google-forms-chart-1", "Contact Count by Mentor", "bar", "Interactions", contactsByMentor),
+                        CreateGoogleFormsChart("google-forms-chart-2", "Communication Method Distribution", "pie", "Interactions", contactsByMethod)
+                    }
+                    : new[]
+                    {
+                        CreateGoogleFormsChart("google-forms-chart-1", "Communication Methods Used", "pie", "Interactions", contactsByMethod),
+                        CreateGoogleFormsChart("google-forms-chart-2", "Contact Frequency by Mentee", "bar", "Interactions", contactsByMentee)
+                    };
 
         return new MetricSourceViewModel
         {
             Name = "Google Forms",
             Id = "google-forms",
             FilterKind = DashboardFilterKind.GoogleForms,
-            MentorOptions = ["Mentor 1", "Mentor 2", "Mentor 3", "Mentor 4", "Mentor 5"],
-            CommunicationMethodOptions =
-            [
-                new() { Value = "text-message", Text = "Text message" },
-                new() { Value = "email", Text = "Email" },
-                new() { Value = "in-person", Text = "In-person" }
-            ],
+            MentorOptions = allRows
+                .Select(contact => contact.MentorName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            CommunicationMethodOptions = GoogleFormsCommunicationMethods,
             SummaryText = "This sample summary highlights the overall activity in the Google Forms data. The available information suggests steady participation, with changes in engagement across the reporting period.",
             SummaryTrends = SummaryTrends,
+            Kpis = new GoogleFormsKpiViewModel
+            {
+                TotalInteractions = rows.Count,
+                UniqueMentors = rows.Select(contact => contact.MentorName).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                UniqueMentees = rows.Select(contact => contact.MenteeName).Distinct(StringComparer.OrdinalIgnoreCase).Count()
+            },
             Table = new DashboardTableViewModel
             {
                 Columns = ["Mentee Name", "Mentor Name", "Communication Method", "Additional Notes"],
@@ -204,41 +251,37 @@ public static class DashboardViewModelFactory
                     contact.AdditionalNotes
                 }).ToList()
             },
-            Charts =
-            [
-                new DashboardChartViewModel
-                {
-                    Id = "google-forms-communication-chart",
-                    Title = "Communication Methods Used",
-                    Type = "pie",
-                    Labels = contactsByMethod.Select(contact => contact.Label).ToList(),
-                    Series =
-                    [
-                        new DashboardSeriesViewModel
-                        {
-                            Label = "Total",
-                            Values = contactsByMethod.Select(contact => contact.Count).ToList()
-                        }
-                    ]
-                },
-                new DashboardChartViewModel
-                {
-                    Id = "google-forms-mentor-contacts-chart",
-                    Title = "Mentor Contacts by Student",
-                    Type = "bar",
-                    Labels = contactsByStudent.Select(contact => contact.Label).ToList(),
-                    Series =
-                    [
-                        new DashboardSeriesViewModel
-                        {
-                            Label = "Mentor contacts",
-                            Values = contactsByStudent.Select(contact => contact.Count).ToList()
-                        }
-                    ]
-                }
-            ]
+            Charts = charts
         };
     }
+
+    private static DashboardChartViewModel CreateGoogleFormsChart(
+        string id,
+        string title,
+        string type,
+        string seriesLabel,
+        IReadOnlyList<(string Label, decimal Count)> aggregates) => new()
+    {
+        Id = id,
+        Title = title,
+        Type = type,
+        Labels = aggregates.Select(item => item.Label).ToList(),
+        Series =
+        [
+            new DashboardSeriesViewModel
+            {
+                Label = seriesLabel,
+                Values = aggregates.Select(item => item.Count).ToList()
+            }
+        ]
+    };
+
+    private static readonly IReadOnlyList<DashboardOptionViewModel> GoogleFormsCommunicationMethods =
+    [
+        new() { Value = "text-message", Text = "Text message" },
+        new() { Value = "email", Text = "Email" },
+        new() { Value = "in-person", Text = "In-person" }
+    ];
 
     private static MetricSourceViewModel CreateCognitoSource(IReadOnlyList<CognitoApplicant> rows)
     {

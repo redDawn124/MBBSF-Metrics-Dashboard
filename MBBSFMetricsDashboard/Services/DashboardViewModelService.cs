@@ -44,4 +44,59 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
             selectedCourseraSort,
             DashboardViewModelFactory.NormalizeActiveTabId(activeTabId));
     }
+
+    public async Task<GoogleFormsFilterResultViewModel> FilterGoogleFormsAsync(
+        string? mentor,
+        string? communicationMethod,
+        int? frequency,
+        CancellationToken cancellationToken = default)
+    {
+        mentor = string.IsNullOrWhiteSpace(mentor) ? null : mentor.Trim();
+        communicationMethod = string.IsNullOrWhiteSpace(communicationMethod) ? null : communicationMethod;
+
+        var query = db.GoogleFormsContacts.AsNoTracking();
+        if (mentor is not null)
+        {
+            query = query.Where(contact =>
+                EF.Functions.Collate(contact.MentorName, "NOCASE") == mentor);
+        }
+
+        if (communicationMethod is not null)
+        {
+            var methodLabel = DashboardViewModelFactory.GoogleFormsCommunicationMethodLabel(communicationMethod);
+            query = query.Where(contact =>
+                EF.Functions.Collate(contact.CommunicationMethod, "NOCASE") == methodLabel);
+        }
+
+        if (frequency.HasValue)
+        {
+            var menteesMeetingFrequency = db.GoogleFormsContacts
+                .AsNoTracking()
+                .GroupBy(contact => contact.MenteeName)
+                .Where(group => group.Count() >= frequency.Value)
+                .Select(group => group.Key);
+            query = query.Where(contact => menteesMeetingFrequency.Contains(contact.MenteeName));
+        }
+
+        var rows = await query
+            .OrderBy(contact => contact.MenteeName)
+            .ThenBy(contact => contact.MentorName)
+            .ThenBy(contact => contact.CommunicationMethod)
+            .ToListAsync(cancellationToken);
+
+        var source = DashboardViewModelFactory.CreateGoogleFormsSource(
+            rows,
+            [],
+            mentor,
+            communicationMethod,
+            frequency);
+
+        return new GoogleFormsFilterResultViewModel
+        {
+            Table = source.Table,
+            Charts = source.Charts,
+            Kpis = source.Kpis,
+            HasResults = rows.Count > 0
+        };
+    }
 }

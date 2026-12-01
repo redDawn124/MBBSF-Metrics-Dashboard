@@ -132,6 +132,20 @@
         });
     }
 
+    function destroyChartsIn(container) {
+        if (!container) {
+            return;
+        }
+
+        container.querySelectorAll("canvas[data-chart-data]").forEach(function (canvas) {
+            var chart = chartInstances.get(canvas);
+            if (chart) {
+                chart.destroy();
+                chartInstances.delete(canvas);
+            }
+        });
+    }
+
     function renderExpandedChart() {
         var canvas = document.getElementById("chartExpandModalCanvas");
         if (!canvas || !expandedData || typeof Chart === "undefined") {
@@ -205,6 +219,7 @@
     // Allows the filtering code to re-render charts after replacing pane content.
     window.DashboardCharts = {
         renderIn: renderChartsIn,
-        resizeIn: resizeChartsIn
+        resizeIn: resizeChartsIn,
+        destroyIn: destroyChartsIn
     };
 })();

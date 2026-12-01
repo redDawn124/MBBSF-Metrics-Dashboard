@@ -30,6 +30,7 @@ public class MetricSourceViewModel
     public IReadOnlyList<string> SummaryTrends { get; init; } = [];
     public DashboardTableViewModel Table { get; init; } = new();
     public IReadOnlyList<DashboardChartViewModel> Charts { get; init; } = [];
+    public GoogleFormsKpiViewModel Kpis { get; init; } = new();
     public string EmptyMessage { get; init; } = "No data uploaded yet.";
 }
 
