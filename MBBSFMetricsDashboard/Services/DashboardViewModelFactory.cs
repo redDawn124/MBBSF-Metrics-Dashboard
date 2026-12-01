@@ -32,19 +32,6 @@ public static class DashboardViewModelFactory
         "Suwannee", "Taylor", "Union", "Volusia", "Wakulla", "Walton", "Washington"
     ];
 
-    private static readonly string[] Majors =
-    [
-        "Accounting", "Biology", "Business", "Computer Science", "Education", "Engineering",
-        "Health Sciences", "Nursing", "Psychology", "Undecided"
-    ];
-
-    private static readonly IReadOnlyList<string> CognitoSchools =
-    [
-        "Miami Senior High School", "Coral Gables Senior High School", "Dillard High School",
-        "William T. Dwyer High School", "Edgewater High School", "Plant High School",
-        "Seminole High School", "Buchholz High School"
-    ];
-
     private static readonly IReadOnlyList<string> SummaryTrends =
     [
         "Participation may vary over time; compare activity across reporting periods.",
@@ -66,6 +53,9 @@ public static class DashboardViewModelFactory
         DashboardTabIds.Contains(activeTabId ?? string.Empty, StringComparer.Ordinal)
             ? activeTabId!
             : DashboardTabIds[0];
+
+    public static bool IsFloridaCountySupported(string county) =>
+        FloridaCounties.Contains(county.Trim(), StringComparer.OrdinalIgnoreCase);
 
     public static DashboardViewModel Create(
         bool canEdit,
@@ -283,18 +273,37 @@ public static class DashboardViewModelFactory
         new() { Value = "in-person", Text = "In-person" }
     ];
 
-    private static MetricSourceViewModel CreateCognitoSource(IReadOnlyList<CognitoApplicant> rows)
+    public static MetricSourceViewModel CreateCognitoSource(
+        IReadOnlyList<CognitoApplicant> rows,
+        bool countySelected = false,
+        bool schoolSelected = false)
     {
-        var applicantsByCounty = rows
-            .GroupBy(applicant => applicant.County)
-            .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
-            .ToList();
-
         var applicantsByMajor = rows
             .GroupBy(applicant => applicant.MajorOfChoice)
             .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
-            .OrderBy(applicant => Majors.IndexOf(applicant.Label))
+            .OrderBy(applicant => applicant.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var applicantsByCounty = rows
+            .GroupBy(applicant => applicant.County)
+            .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
+            .OrderBy(applicant => applicant.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var applicantsBySchool = rows
+            .GroupBy(applicant => applicant.SchoolLocation)
+            .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
+            .OrderBy(applicant => applicant.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var charts = new List<DashboardChartViewModel>
+        {
+            CreateCognitoChart("cognito-major-chart", "Applicants by Major", applicantsByMajor)
+        };
+        if (!countySelected || !schoolSelected)
+        {
+            charts.Add(countySelected
+                ? CreateCognitoChart("cognito-school-chart", "Applicants by School", applicantsBySchool)
+                : CreateCognitoChart("cognito-county-chart", "Applicants by County", applicantsByCounty));
+        }
 
         return new MetricSourceViewModel
         {
@@ -302,13 +311,17 @@ public static class DashboardViewModelFactory
             Id = "cognito",
             FilterKind = DashboardFilterKind.Cognito,
             FloridaCountyOptions = FloridaCounties,
-            SchoolOptions = CognitoSchools,
-            MajorOptions = Majors,
+            MajorOptions = rows
+                .Select(applicant => applicant.MajorOfChoice)
+                .Where(major => !string.IsNullOrWhiteSpace(major))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(major => major, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
             SummaryText = "This sample summary highlights the overall activity in the Cognito data. The available information suggests steady participation, with changes in engagement across the reporting period.",
             SummaryTrends = SummaryTrends,
             Table = new DashboardTableViewModel
             {
-                Columns = ["Applicant Name", "School Location", "Personal Location", "Major of Choice"],
+                Columns = ["Applicant Name", "School Location", "County", "Major of Choice"],
                 Rows = rows.Select(applicant => (IReadOnlyList<string>)new[]
                 {
                     applicant.ApplicantName,
@@ -317,39 +330,26 @@ public static class DashboardViewModelFactory
                     applicant.MajorOfChoice
                 }).ToList()
             },
-            Charts =
-            [
-                new DashboardChartViewModel
-                {
-                    Id = "cognito-major-chart",
-                    Title = "Applicants by Major of Choice",
-                    Type = "bar",
-                    Labels = applicantsByMajor.Select(applicant => applicant.Label).ToList(),
-                    Series =
-                    [
-                        new DashboardSeriesViewModel
-                        {
-                            Label = "Applicants",
-                            Values = applicantsByMajor.Select(applicant => applicant.Count).ToList()
-                        }
-                    ]
-                },
-                new DashboardChartViewModel
-                {
-                    Id = "cognito-county-chart",
-                    Title = "Applicants by County",
-                    Type = "bar",
-                    Labels = applicantsByCounty.Select(county => county.Label).ToList(),
-                    Series =
-                    [
-                        new DashboardSeriesViewModel
-                        {
-                            Label = "Applicants",
-                            Values = applicantsByCounty.Select(county => county.Count).ToList()
-                        }
-                    ]
-                }
-            ]
+            Charts = charts
         };
     }
+
+    private static DashboardChartViewModel CreateCognitoChart(
+        string id,
+        string title,
+        IReadOnlyList<(string Label, decimal Count)> aggregates) => new()
+    {
+        Id = id,
+        Title = title,
+        Type = "bar",
+        Labels = aggregates.Select(item => item.Label).ToList(),
+        Series =
+        [
+            new DashboardSeriesViewModel
+            {
+                Label = "Applicants",
+                Values = aggregates.Select(item => item.Count).ToList()
+            }
+        ]
+    };
 }

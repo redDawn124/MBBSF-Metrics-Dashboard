@@ -3,7 +3,8 @@
 <section class="metrics-panel h-100">
     <h2 class="metrics-panel-title">Data</h2>
     <div class="metrics-table-shell@(Model.Table.Rows.Count == 0 ? " metrics-empty" : "")"
-         aria-label="@Model.Name data table" data-google-forms-table="@(Model.FilterKind == DashboardFilterKind.GoogleForms ? "true" : null)">
+         aria-label="@Model.Name data table" data-google-forms-table="@(Model.FilterKind == DashboardFilterKind.GoogleForms ? "true" : null)"
+         data-cognito-table="@(Model.FilterKind == DashboardFilterKind.Cognito ? "true" : null)">
         @if (Model.Table.Rows.Count == 0)
         {
             <p class="text-body-secondary small mb-0">@Model.EmptyMessage</p>

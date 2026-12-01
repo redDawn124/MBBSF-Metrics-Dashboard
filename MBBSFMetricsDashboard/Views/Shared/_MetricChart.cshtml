@@ -25,7 +25,8 @@
         </div>
     }
     <div class="metrics-visual-shell@(Model.Charts.Count == 0 ? " metrics-empty" : "")"
-         aria-label="@Model.Name visual data" data-google-forms-charts="@(Model.FilterKind == DashboardFilterKind.GoogleForms ? "true" : null)">
+         aria-label="@Model.Name visual data" data-google-forms-charts="@(Model.FilterKind == DashboardFilterKind.GoogleForms ? "true" : null)"
+         data-cognito-charts="@(Model.FilterKind == DashboardFilterKind.Cognito ? "true" : null)">
         @if (Model.Charts.Count == 0)
         {
             <p class="text-body-secondary small mb-0">Visualization will appear here.</p>

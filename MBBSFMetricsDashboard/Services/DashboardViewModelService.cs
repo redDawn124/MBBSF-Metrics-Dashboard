@@ -99,4 +99,60 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
             HasResults = rows.Count > 0
         };
     }
+
+    public async Task<IReadOnlyList<string>> GetCognitoSchoolsAsync(
+        string county,
+        CancellationToken cancellationToken = default)
+    {
+        county = county.Trim();
+        return await db.CognitoApplicants
+            .AsNoTracking()
+            .Where(applicant => EF.Functions.Collate(applicant.County, "NOCASE") == county)
+            .Select(applicant => applicant.SchoolLocation)
+            .Distinct()
+            .OrderBy(school => school)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<CognitoFilterResultViewModel> FilterCognitoAsync(
+        string? county,
+        string? school,
+        string? major,
+        CancellationToken cancellationToken = default)
+    {
+        county = string.IsNullOrWhiteSpace(county) ? null : county.Trim();
+        school = string.IsNullOrWhiteSpace(school) || county is null ? null : school.Trim();
+        major = string.IsNullOrWhiteSpace(major) ? null : major.Trim();
+
+        var query = db.CognitoApplicants.AsNoTracking();
+        if (county is not null)
+        {
+            query = query.Where(applicant =>
+                EF.Functions.Collate(applicant.County, "NOCASE") == county);
+        }
+
+        if (school is not null)
+        {
+            query = query.Where(applicant =>
+                EF.Functions.Collate(applicant.SchoolLocation, "NOCASE") == school);
+        }
+
+        if (major is not null)
+        {
+            query = query.Where(applicant =>
+                EF.Functions.Collate(applicant.MajorOfChoice, "NOCASE") == major);
+        }
+
+        var rows = await query
+            .OrderBy(applicant => applicant.ApplicantName)
+            .ToListAsync(cancellationToken);
+        var source = DashboardViewModelFactory.CreateCognitoSource(rows, county is not null, school is not null);
+
+        return new CognitoFilterResultViewModel
+        {
+            Table = source.Table,
+            Charts = source.Charts,
+            HasResults = rows.Count > 0
+        };
+    }
 }
