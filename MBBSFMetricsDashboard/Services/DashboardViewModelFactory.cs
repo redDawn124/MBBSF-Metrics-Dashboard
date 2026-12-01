@@ -7,6 +7,20 @@ namespace MBBSFMetricsDashboard.Services;
 // Pure mapper: the rows now come from SQLite via DashboardViewModelService.
 public static class DashboardViewModelFactory
 {
+    public const string DefaultCourseraSort = "student-name-ascending";
+
+    private static readonly IReadOnlyList<string> CourseraSortValues =
+    [
+        DefaultCourseraSort,
+        "course-name-ascending",
+        "total-hours-ascending",
+        "total-hours-descending",
+        "completion-ascending",
+        "completion-descending"
+    ];
+
+    private static readonly IReadOnlyList<string> DashboardTabIds = ["coursera", "google-forms", "cognito"];
+
     private static readonly IReadOnlyList<string> FloridaCounties =
     [
         "Alachua", "Baker", "Bay", "Bradford", "Brevard", "Broward", "Calhoun", "Charlotte", "Citrus", "Clay",
@@ -38,42 +52,78 @@ public static class DashboardViewModelFactory
         "Review these sample trends alongside the underlying data before drawing conclusions."
     ];
 
+    public static bool IsCourseraSortSupported(string? courseraSort) =>
+        CourseraSortValues.Contains(courseraSort ?? string.Empty, StringComparer.Ordinal);
+
+    public static string NormalizeCourseraSort(string? courseraSort) => courseraSort switch
+    {
+        null => DefaultCourseraSort,
+        _ when IsCourseraSortSupported(courseraSort) => courseraSort,
+        _ => throw new ArgumentOutOfRangeException(nameof(courseraSort), "Unsupported Coursera sort option.")
+    };
+
+    public static string NormalizeActiveTabId(string? activeTabId) =>
+        DashboardTabIds.Contains(activeTabId ?? string.Empty, StringComparer.Ordinal)
+            ? activeTabId!
+            : DashboardTabIds[0];
+
     public static DashboardViewModel Create(
         bool canEdit,
         IReadOnlyList<CourseraRecord> courseraRows,
         IReadOnlyList<GoogleFormsContact> googleFormsRows,
-        IReadOnlyList<CognitoApplicant> cognitoRows)
+        IReadOnlyList<CognitoApplicant> cognitoRows,
+        string courseraSort,
+        string activeTabId)
     {
         return new DashboardViewModel
         {
             CanEdit = canEdit,
+            ActiveTabId = activeTabId,
             Sources =
             [
-                CreateCourseraSource(courseraRows),
+                CreateCourseraSource(courseraRows, courseraSort),
                 CreateGoogleFormsSource(googleFormsRows),
                 CreateCognitoSource(cognitoRows)
             ]
         };
     }
 
-    private static MetricSourceViewModel CreateCourseraSource(IReadOnlyList<CourseraRecord> rows)
+    private static MetricSourceViewModel CreateCourseraSource(IReadOnlyList<CourseraRecord> rows, string courseraSort)
     {
         var completionByStudentCourse = rows
             .GroupBy(row => (Student: row.StudentName, Course: row.CourseName))
             .Select(group => (
                 Student: group.Key.Student,
                 Course: group.Key.Course,
-                Completion: group.Average(row => (decimal)row.CompletionPercent)))
-            .ToList();
+                Hours: group.Average(row => (decimal)row.HoursSpent),
+                Completion: group.Average(row => (decimal)row.CompletionPercent)));
+
+        var orderedCompletionByStudentCourse = courseraSort switch
+        {
+            "course-name-ascending" => completionByStudentCourse
+                .OrderBy(item => item.Course).ThenBy(item => item.Student),
+            "total-hours-ascending" => completionByStudentCourse
+                .OrderBy(item => item.Hours).ThenBy(item => item.Student).ThenBy(item => item.Course),
+            "total-hours-descending" => completionByStudentCourse
+                .OrderByDescending(item => item.Hours).ThenBy(item => item.Student).ThenBy(item => item.Course),
+            "completion-ascending" => completionByStudentCourse
+                .OrderBy(item => item.Completion).ThenBy(item => item.Student).ThenBy(item => item.Course),
+            "completion-descending" => completionByStudentCourse
+                .OrderByDescending(item => item.Completion).ThenBy(item => item.Student).ThenBy(item => item.Course),
+            _ => completionByStudentCourse
+                .OrderBy(item => item.Student).ThenBy(item => item.Course)
+        };
+        var chartItems = orderedCompletionByStudentCourse.ToList();
 
         return new MetricSourceViewModel
         {
             Name = "Coursera",
             Id = "coursera",
             FilterKind = DashboardFilterKind.Coursera,
+            SelectedCourseraSort = courseraSort,
             CourseraSortOptions =
             [
-                new() { Value = "student-name-ascending", Text = "Student Name (A–Z)", IsDefault = true },
+                new() { Value = DefaultCourseraSort, Text = "Student Name (A–Z)" },
                 new() { Value = "course-name-ascending", Text = "Course Name (A–Z)" },
                 new() { Value = "total-hours-ascending", Text = "Total Hours (Ascending)" },
                 new() { Value = "total-hours-descending", Text = "Total Hours (Descending)" },
@@ -100,15 +150,15 @@ public static class DashboardViewModelFactory
                     Id = "coursera-completion-chart",
                     Title = "Completion Percentage by Student and Course",
                     Type = "bar",
-                    Labels = completionByStudentCourse.Select(item => item.Student).ToList(),
-                    SubLabels = completionByStudentCourse.Select(item => item.Course).ToList(),
+                    Labels = chartItems.Select(item => item.Student).ToList(),
+                    SubLabels = chartItems.Select(item => item.Course).ToList(),
                     MaxValue = 100m,
                     Series =
                     [
                         new DashboardSeriesViewModel
                         {
                             Label = "Completion %",
-                            Values = completionByStudentCourse.Select(item => item.Completion).ToList()
+                            Values = chartItems.Select(item => item.Completion).ToList()
                         }
                     ]
                 }

@@ -10,6 +10,7 @@ public enum DashboardFilterKind
 public class DashboardViewModel
 {
     public bool CanEdit { get; init; }
+    public string ActiveTabId { get; init; } = "coursera";
     public IReadOnlyList<MetricSourceViewModel> Sources { get; init; } = [];
 }
 
@@ -19,6 +20,7 @@ public class MetricSourceViewModel
     public string Id { get; init; } = string.Empty;
     public DashboardFilterKind FilterKind { get; init; }
     public IReadOnlyList<DashboardOptionViewModel> CourseraSortOptions { get; init; } = [];
+    public string SelectedCourseraSort { get; init; } = "student-name-ascending";
     public IReadOnlyList<string> MentorOptions { get; init; } = [];
     public IReadOnlyList<DashboardOptionViewModel> CommunicationMethodOptions { get; init; } = [];
     public IReadOnlyList<string> FloridaCountyOptions { get; init; } = [];
@@ -59,5 +61,4 @@ public class DashboardOptionViewModel
 {
     public string Value { get; init; } = string.Empty;
     public string Text { get; init; } = string.Empty;
-    public bool IsDefault { get; init; }
 }
