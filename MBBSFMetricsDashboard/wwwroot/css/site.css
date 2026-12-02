@@ -300,6 +300,46 @@ body {
   max-width: 15.625rem;
 }
 
+.google-forms-filter-error {
+  margin-top: 1rem;
+  color: var(--bs-danger-text-emphasis);
+  font-size: 0.875rem;
+}
+
+.google-forms-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.google-forms-kpi-card {
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  background-color: #fff;
+}
+
+.google-forms-kpi-card h3 {
+  margin: 0 0 0.25rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.google-forms-kpi-card p {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+@media (max-width: 575.98px) {
+  .google-forms-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .cognito-filter-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 15.625rem));

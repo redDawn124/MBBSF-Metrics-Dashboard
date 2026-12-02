@@ -40,7 +40,18 @@ public class StaffController(AccountService accounts, DashboardViewModelService 
     }
 
     [HttpGet]
-    public async Task<IActionResult> Dashboard() => View(await dashboards.CreateAsync(canEdit: false));
+    public async Task<IActionResult> Dashboard(
+        string? courseraSort,
+        string? activeTab,
+        CancellationToken cancellationToken)
+    {
+        if (courseraSort is not null && !DashboardViewModelFactory.IsCourseraSortSupported(courseraSort))
+        {
+            return BadRequest("Unsupported Coursera sort option.");
+        }
+
+        return View(await dashboards.CreateAsync(false, courseraSort, activeTab, cancellationToken));
+    }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
