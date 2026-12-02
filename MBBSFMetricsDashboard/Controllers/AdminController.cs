@@ -38,7 +38,6 @@ public class AdminController(AccountService accounts, DashboardViewModelService 
     }
 
     [HttpGet]
-
     public async Task<IActionResult> Dashboard(
         string? courseraSort,
         string? activeTab,
@@ -50,7 +49,6 @@ public class AdminController(AccountService accounts, DashboardViewModelService 
         }
 
         return View(await dashboards.CreateAsync(true, courseraSort, activeTab, cancellationToken));
-
     }
 
     [HttpPost]
