@@ -33,6 +33,11 @@
                                 aria-controls="@source.Id-summary-panel" aria-expanded="false">
                             Summarize Data
                         </button>
+                        @if (Model.CanEdit)
+                        {
+                            <a asp-controller="EditData" asp-action="Index" asp-route-dataset="@source.Id"
+                               class="btn btn-outline-primary">Edit Data</a>
+                        }
                     </div>
 
                     <div class="row g-3 metrics-content-layout">

@@ -423,3 +423,34 @@ body {
 .coursera-filter-actions .btn {
   min-width: 4.5rem;
 }
+
+/* Edit data view */
+.edit-data-dataset-badge {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.edit-data-table {
+  min-width: 44rem;
+}
+
+.edit-data-table td {
+  vertical-align: top;
+}
+
+.edit-data-table .form-control {
+  min-width: 8rem;
+}
+
+.edit-data-table .edit-data-notes {
+  min-width: 16rem;
+}
+
+.edit-data-table .edit-data-number {
+  max-width: 9rem;
+}
+
+.edit-data-field-error {
+  display: block;
+  font-size: 0.75rem;
+}

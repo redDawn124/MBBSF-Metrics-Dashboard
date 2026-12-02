@@ -1,0 +1,212 @@
+@model EditDataViewModel
+
+@{
+    ViewData["Title"] = $"Edit Data - {Model.DatasetName}";
+    var nextRowIndex = Model.Rows.Count;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Edit Data</h1>
+        <p class="text-body-secondary mb-0">Edit, add, or delete rows. Changes are written when you select Save.</p>
+    </div>
+    <span class="badge text-bg-secondary edit-data-dataset-badge">Dataset: @Model.DatasetName</span>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <button type="button" class="btn btn-outline-primary" data-add-row-open>Add Data</button>
+    <button type="submit" form="edit-data-form" class="btn btn-primary">Save</button>
+    <a asp-controller="Admin" asp-action="Dashboard" asp-route-tab="@Model.DatasetId"
+       class="btn btn-outline-secondary" data-exit-link>Exit</a>
+</div>
+
+<form asp-action="Save" method="post" id="edit-data-form" data-next-row-index="@nextRowIndex">
+    @Html.AntiForgeryToken()
+    <input type="hidden" asp-for="DatasetId" />
+    <input type="hidden" asp-for="DatasetName" />
+    <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+    <section class="metrics-panel">
+        <h2 class="metrics-panel-title">Data</h2>
+        <div class="metrics-table-shell">
+            <div class="metrics-table-scroll">
+                <table class="table table-sm table-striped align-middle mb-0 edit-data-table">
+                    <thead>
+                        <tr>
+                            @foreach (var column in Model.Columns)
+                            {
+                                <th scope="col">@column.Label</th>
+                            }
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="edit-data-rows">
+                        @for (var rowIndex = 0; rowIndex < Model.Rows.Count; rowIndex++)
+                        {
+                            var row = Model.Rows[rowIndex];
+                            <tr class="edit-data-row@(row.IsDeleted ? " d-none" : "")" data-row-index="@rowIndex">
+                                @for (var fieldIndex = 0; fieldIndex < Model.Columns.Count && fieldIndex < row.Fields.Count; fieldIndex++)
+                                {
+                                    var column = Model.Columns[fieldIndex];
+                                    <td>
+                                        @if (fieldIndex == 0)
+                                        {
+                                            <input asp-for="Rows[rowIndex].Key" type="hidden" />
+                                            <input asp-for="Rows[rowIndex].DatabaseId" type="hidden" />
+                                            <input type="hidden" name="Rows[@rowIndex].IsDeleted" class="edit-row-deleted-input"
+                                                   value="@(row.IsDeleted ? "true" : "false")" />
+                                        }
+                                        <input asp-for="Rows[rowIndex].Fields[fieldIndex].Name" type="hidden" />
+                                        @if (column.Kind == EditableFieldKind.Textarea)
+                                        {
+                                            <textarea asp-for="Rows[rowIndex].Fields[fieldIndex].Value" class="form-control edit-data-notes"
+                                                      rows="3" maxlength="@column.MaxLength"></textarea>
+                                        }
+                                        else if (column.Kind == EditableFieldKind.Number)
+                                        {
+                                            <input asp-for="Rows[rowIndex].Fields[fieldIndex].Value" class="form-control edit-data-number"
+                                                   type="number" min="@column.NumberMin" max="@column.NumberMax" step="@column.NumberStep" />
+                                        }
+                                        else
+                                        {
+                                            <input asp-for="Rows[rowIndex].Fields[fieldIndex].Value" class="form-control"
+                                                   type="text" maxlength="@column.MaxLength" />
+                                        }
+                                        <span asp-validation-for="Rows[rowIndex].Fields[fieldIndex].Value"
+                                              class="text-danger edit-data-field-error"></span>
+                                    </td>
+                                }
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" data-delete-row
+                                            aria-label="Delete row @(rowIndex + 1)">Delete</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+        <a asp-controller="Admin" asp-action="Dashboard" asp-route-tab="@Model.DatasetId"
+           class="btn btn-outline-secondary" data-exit-link>Exit</a>
+        <button type="submit" class="btn btn-primary">Save</button>
+    </div>
+</form>
+
+<div class="modal fade" id="addDataModal" tabindex="-1" aria-labelledby="addDataModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="addDataModalLabel">Add Data</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-body-secondary small">Enter the new row. It will be added to the table but not saved until you select Save.</p>
+                @foreach (var (column, fieldIndex) in Model.Columns.Select((column, index) => (column, index)))
+                {
+                    <div class="mb-3">
+                        <label class="form-label" for="add-field-@fieldIndex">@column.Label</label>
+                        @if (column.Kind == EditableFieldKind.Textarea)
+                        {
+                            <textarea class="form-control edit-data-notes" id="add-field-@fieldIndex" rows="3"
+                                      maxlength="@column.MaxLength" data-add-field="@fieldIndex"
+                                      data-label="@column.Label" data-required="@column.IsRequired"
+                                      data-max-length="@column.MaxLength" data-kind="@column.Kind"></textarea>
+                        }
+                        else
+                        {
+                            <input class="form-control" id="add-field-@fieldIndex"
+                                   type="@(column.Kind == EditableFieldKind.Number ? "number" : "text")"
+                                   maxlength="@(column.Kind == EditableFieldKind.Text ? column.MaxLength : null)"
+                                   min="@column.NumberMin" max="@column.NumberMax" step="@column.NumberStep"
+                                   data-add-field="@fieldIndex" data-label="@column.Label"
+                                   data-required="@column.IsRequired" data-max-length="@column.MaxLength"
+                                   data-kind="@column.Kind" data-number-min="@column.NumberMin"
+                                   data-number-max="@column.NumberMax" />
+                        }
+                        <div class="invalid-feedback" data-add-feedback="@fieldIndex"></div>
+                    </div>
+                }
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="add-data-confirm">Add to table</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteRowModal" tabindex="-1" aria-labelledby="deleteRowModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="deleteRowModalLabel">Delete row</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-0">Delete this row? The row is removed from the database when you select Save.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="delete-row-confirm">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="exitConfirmModal" tabindex="-1" aria-labelledby="exitConfirmModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="exitConfirmModalLabel">Discard changes?</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-0">You have unsaved changes. Exiting now will discard them.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep editing</button>
+                <button type="button" class="btn btn-danger" id="exit-confirm">Discard and exit</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<template id="edit-row-template">
+    <tr class="edit-data-row" data-row-index="__ROW_INDEX__">
+        @foreach (var (column, fieldIndex) in Model.Columns.Select((column, index) => (column, index)))
+        {
+            <td>
+                <input type="hidden" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Name" value="@column.Name" />
+                @if (column.Kind == EditableFieldKind.Textarea)
+                {
+                    <textarea class="form-control edit-data-notes" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Value"
+                              data-new-value="@fieldIndex" rows="3" maxlength="@column.MaxLength"></textarea>
+                }
+                else if (column.Kind == EditableFieldKind.Number)
+                {
+                    <input class="form-control edit-data-number" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Value"
+                           data-new-value="@fieldIndex" type="number" min="@column.NumberMin"
+                           max="@column.NumberMax" step="@column.NumberStep" />
+                }
+                else
+                {
+                    <input class="form-control" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Value"
+                           data-new-value="@fieldIndex" type="text" maxlength="@column.MaxLength" />
+                }
+            </td>
+        }
+        <td>
+            <input type="hidden" name="Rows[__ROW_INDEX__].Key" value="new-__ROW_KEY__" />
+            <input type="hidden" name="Rows[__ROW_INDEX__].DatabaseId" value="0" />
+            <input type="hidden" name="Rows[__ROW_INDEX__].IsDeleted" class="edit-row-deleted-input" value="false" />
+            <button type="button" class="btn btn-sm btn-outline-danger" data-delete-row aria-label="Delete row">Delete</button>
+        </td>
+    </tr>
+</template>
+
+@section Scripts {
+    <script src="~/js/edit-data.js" asp-append-version="true"></script>
+}
