@@ -26,8 +26,7 @@ public class MetricSourceViewModel
     public IReadOnlyList<string> FloridaCountyOptions { get; init; } = [];
     public IReadOnlyList<string> SchoolOptions { get; init; } = [];
     public IReadOnlyList<string> MajorOptions { get; init; } = [];
-    public string SummaryText { get; init; } = string.Empty;
-    public IReadOnlyList<string> SummaryTrends { get; init; } = [];
+    public DashboardSummaryViewModel Summary { get; init; } = new();
     public DashboardTableViewModel Table { get; init; } = new();
     public IReadOnlyList<DashboardChartViewModel> Charts { get; init; } = [];
     public GoogleFormsKpiViewModel Kpis { get; init; } = new();

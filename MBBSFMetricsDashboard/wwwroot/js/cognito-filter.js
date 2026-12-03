@@ -9,6 +9,31 @@
         }
     }
 
+    function updateSummary(pane, summary) {
+        var panel = pane.querySelector("[data-dashboard-summary]");
+        if (!panel) return;
+
+        var emptyMessage = panel.querySelector("[data-summary-empty-message]");
+        var content = panel.querySelector("[data-summary-content]");
+        emptyMessage.hidden = summary.hasData;
+        content.hidden = !summary.hasData;
+        if (!summary.hasData) return;
+
+        panel.querySelector("[data-summary-overview]").textContent = summary.overview;
+        [
+            ["[data-summary-key-metrics]", summary.keyMetrics],
+            ["[data-summary-trends]", summary.trends]
+        ].forEach(function (entry) {
+            var list = panel.querySelector(entry[0]);
+            list.replaceChildren();
+            entry[1].forEach(function (text) {
+                var item = document.createElement("li");
+                item.textContent = text;
+                list.appendChild(item);
+            });
+        });
+    }
+
     function renderTable(pane, table, hasResults) {
         var shell = pane.querySelector("[data-cognito-table]");
         if (!shell) {
@@ -155,6 +180,7 @@
             }
 
             var result = await response.json();
+            updateSummary(pane, result.summary);
             renderTable(pane, result.table, result.hasResults);
             renderCharts(pane, result.charts, result.hasResults);
             if (closeOnSuccess) {

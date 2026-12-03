@@ -96,6 +96,7 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
             Table = source.Table,
             Charts = source.Charts,
             Kpis = source.Kpis,
+            Summary = source.Summary,
             HasResults = rows.Count > 0
         };
     }
@@ -152,6 +153,7 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
         {
             Table = source.Table,
             Charts = source.Charts,
+            Summary = source.Summary,
             HasResults = rows.Count > 0
         };
     }

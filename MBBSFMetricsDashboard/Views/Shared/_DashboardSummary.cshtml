@@ -1,15 +1,26 @@
 @model MetricSourceViewModel
 
-<section class="dashboard-summary-panel" id="@Model.Id-summary-panel" aria-labelledby="@Model.Id-summary-title" hidden>
-    <h2 class="dashboard-summary-title" id="@Model.Id-summary-title">Summarized data for @Model.Name:</h2>
-    <p class="dashboard-summary-text">@Model.SummaryText</p>
-    <h3 class="dashboard-summary-trends-title">Trends to consider</h3>
-    <ul class="dashboard-summary-trends">
-        @foreach (var trend in Model.SummaryTrends)
-        {
-            <li>@trend</li>
-        }
-    </ul>
+<section class="dashboard-summary-panel" id="@Model.Id-summary-panel" aria-labelledby="@Model.Id-summary-title" data-dashboard-summary hidden>
+    <h2 class="dashboard-summary-title" id="@Model.Id-summary-title">Summarized data for @Model.Name</h2>
+    <p class="dashboard-summary-text" data-summary-empty-message hidden="@(Model.Summary.HasData ? "hidden" : null)">No data available for the current filters.</p>
+    <div data-summary-content hidden="@(!Model.Summary.HasData ? "hidden" : null)">
+        <h3 class="dashboard-summary-trends-title">Dataset overview</h3>
+        <p class="dashboard-summary-text" data-summary-overview>@Model.Summary.Overview</p>
+        <h3 class="dashboard-summary-trends-title">Key metrics</h3>
+        <ul class="dashboard-summary-trends" data-summary-key-metrics>
+            @foreach (var metric in Model.Summary.KeyMetrics)
+            {
+                <li>@metric</li>
+            }
+        </ul>
+        <h3 class="dashboard-summary-trends-title">Trends to consider</h3>
+        <ul class="dashboard-summary-trends" data-summary-trends>
+            @foreach (var trend in Model.Summary.Trends)
+            {
+                <li>@trend</li>
+            }
+        </ul>
+    </div>
     <div class="dashboard-summary-actions">
         <button type="button" class="btn btn-outline-secondary" data-summary-close>
             <svg class="dashboard-summary-exit-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">

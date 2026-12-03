@@ -32,13 +32,6 @@ public static class DashboardViewModelFactory
         "Suwannee", "Taylor", "Union", "Volusia", "Wakulla", "Walton", "Washington"
     ];
 
-    private static readonly IReadOnlyList<string> SummaryTrends =
-    [
-        "Participation may vary over time; compare activity across reporting periods.",
-        "Some groups may show higher engagement than others.",
-        "Review these sample trends alongside the underlying data before drawing conclusions."
-    ];
-
     public static bool IsCourseraSortSupported(string? courseraSort) =>
         CourseraSortValues.Contains(courseraSort ?? string.Empty, StringComparer.Ordinal);
 
@@ -120,8 +113,7 @@ public static class DashboardViewModelFactory
                 new() { Value = "completion-ascending", Text = "Completion % (Ascending)" },
                 new() { Value = "completion-descending", Text = "Completion % (Descending)" }
             ],
-            SummaryText = "This sample summary highlights the overall activity in the Coursera data. The available information suggests steady participation, with changes in engagement across the reporting period.",
-            SummaryTrends = SummaryTrends,
+            Summary = CreateCourseraSummary(rows),
             Table = new DashboardTableViewModel
             {
                 Columns = ["Student Name", "Course Name/ID", "Hours Spent", "Completion %"],
@@ -221,8 +213,7 @@ public static class DashboardViewModelFactory
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
             CommunicationMethodOptions = GoogleFormsCommunicationMethods,
-            SummaryText = "This sample summary highlights the overall activity in the Google Forms data. The available information suggests steady participation, with changes in engagement across the reporting period.",
-            SummaryTrends = SummaryTrends,
+            Summary = CreateGoogleFormsSummary(rows),
             Kpis = new GoogleFormsKpiViewModel
             {
                 TotalInteractions = rows.Count,
@@ -317,8 +308,7 @@ public static class DashboardViewModelFactory
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(major => major, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
-            SummaryText = "This sample summary highlights the overall activity in the Cognito data. The available information suggests steady participation, with changes in engagement across the reporting period.",
-            SummaryTrends = SummaryTrends,
+            Summary = CreateCognitoSummary(rows),
             Table = new DashboardTableViewModel
             {
                 Columns = ["Applicant Name", "School Location", "County", "Major of Choice"],
@@ -352,4 +342,142 @@ public static class DashboardViewModelFactory
             }
         ]
     };
+
+    private static DashboardSummaryViewModel CreateCourseraSummary(IReadOnlyList<CourseraRecord> rows)
+    {
+        if (rows.Count == 0)
+        {
+            return new DashboardSummaryViewModel();
+        }
+
+        var completionByStudentCourse = rows
+            .GroupBy(row => (row.StudentName, row.CourseName))
+            .Select(group => new
+            {
+                group.Key.StudentName,
+                group.Key.CourseName,
+                Completion = group.Average(row => (decimal)row.CompletionPercent)
+            })
+            .OrderByDescending(item => item.Completion)
+            .ThenBy(item => item.StudentName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var totalHours = rows.Sum(row => row.HoursSpent);
+        var averageCompletion = rows.Average(row => row.CompletionPercent);
+        var uniqueStudents = rows.Select(row => row.StudentName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var uniqueCourses = rows.Select(row => row.CourseName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var topCompletion = completionByStudentCourse[0];
+
+        return new DashboardSummaryViewModel
+        {
+            HasData = true,
+            Overview = $"The current Coursera view contains {rows.Count:N0} records from {uniqueStudents:N0} students across {uniqueCourses:N0} courses. Students logged {totalHours:N1} total hours, with an average recorded completion of {averageCompletion:N1}%. The highest average completion is {topCompletion.Completion:N1}% for {topCompletion.StudentName} in {topCompletion.CourseName}.",
+            KeyMetrics =
+            [
+                $"Records: {rows.Count:N0}",
+                $"Students: {uniqueStudents:N0}",
+                $"Courses: {uniqueCourses:N0}",
+                $"Total learning hours: {totalHours:N1}",
+                $"Average completion: {averageCompletion:N1}%"
+            ],
+            Trends =
+            [
+                $"Highest average completion: {topCompletion.CourseName} ({topCompletion.StudentName}), {topCompletion.Completion:N1}%.",
+                $"Completion values range from {completionByStudentCourse[^1].Completion:N1}% to {topCompletion.Completion:N1}% across student-course combinations."
+            ]
+        };
+    }
+
+    private static DashboardSummaryViewModel CreateGoogleFormsSummary(IReadOnlyList<GoogleFormsContact> rows)
+    {
+        if (rows.Count == 0)
+        {
+            return new DashboardSummaryViewModel();
+        }
+
+        var interactionsByMethod = rows
+            .GroupBy(contact => contact.CommunicationMethod, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (Method: group.Key, Count: group.Count()))
+            .OrderByDescending(item => item.Count)
+            .ThenBy(item => item.Method, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var interactionsByMentor = rows
+            .GroupBy(contact => contact.MentorName, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (Mentor: group.Key, Count: group.Count()))
+            .OrderByDescending(item => item.Count)
+            .ThenBy(item => item.Mentor, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var interactionsByMentee = rows
+            .GroupBy(contact => contact.MenteeName, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (Mentee: group.Key, Count: group.Count()))
+            .OrderByDescending(item => item.Count)
+            .ThenBy(item => item.Mentee, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var uniqueMentors = interactionsByMentor.Count;
+        var uniqueMentees = interactionsByMentee.Count;
+        var mostUsedMethod = interactionsByMethod[0];
+        var highestMentee = interactionsByMentee[0];
+
+        return new DashboardSummaryViewModel
+        {
+            HasData = true,
+            Overview = $"The current Google Forms view contains {rows.Count:N0} contact records involving {uniqueMentors:N0} mentors and {uniqueMentees:N0} mentees. {mostUsedMethod.Method} is the most frequently recorded communication method, with {mostUsedMethod.Count:N0} interactions. The highest interaction count for a mentee is {highestMentee.Count:N0}, recorded for {highestMentee.Mentee}.",
+            KeyMetrics =
+            [
+                $"Total interactions: {rows.Count:N0}",
+                $"Unique mentors: {uniqueMentors:N0}",
+                $"Unique mentees: {uniqueMentees:N0}",
+                $"Average interactions per mentee: {(decimal)rows.Count / uniqueMentees:N1}",
+                $"Most common communication method: {mostUsedMethod.Method} ({mostUsedMethod.Count:N0})"
+            ],
+            Trends =
+            [
+                $"Most-used method accounts for {(decimal)mostUsedMethod.Count / rows.Count:P0} of visible interactions.",
+                $"{highestMentee.Mentee} has the most visible interactions ({highestMentee.Count:N0})."
+            ]
+        };
+    }
+
+    private static DashboardSummaryViewModel CreateCognitoSummary(IReadOnlyList<CognitoApplicant> rows)
+    {
+        if (rows.Count == 0)
+        {
+            return new DashboardSummaryViewModel();
+        }
+
+        var applicantsByMajor = rows
+            .GroupBy(applicant => applicant.MajorOfChoice, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (Major: group.Key, Count: group.Count()))
+            .OrderByDescending(item => item.Count)
+            .ThenBy(item => item.Major, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var applicantsByCounty = rows
+            .GroupBy(applicant => applicant.County, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (County: group.Key, Count: group.Count()))
+            .OrderByDescending(item => item.Count)
+            .ThenBy(item => item.County, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var uniqueSchools = rows.Select(applicant => applicant.SchoolLocation)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var topMajor = applicantsByMajor[0];
+        var topCounty = applicantsByCounty[0];
+
+        return new DashboardSummaryViewModel
+        {
+            HasData = true,
+            Overview = $"The current Cognito view contains {rows.Count:N0} applicants from {applicantsByCounty.Count:N0} counties and {uniqueSchools:N0} schools. {topMajor.Major} is the most frequently selected major, with {topMajor.Count:N0} applicants. {topCounty.County} has the most applicants in the current view ({topCounty.Count:N0}).",
+            KeyMetrics =
+            [
+                $"Applicants: {rows.Count:N0}",
+                $"Counties represented: {applicantsByCounty.Count:N0}",
+                $"Schools represented: {uniqueSchools:N0}",
+                $"Majors represented: {applicantsByMajor.Count:N0}",
+                $"Most common major: {topMajor.Major} ({topMajor.Count:N0})"
+            ],
+            Trends =
+            [
+                $"{topMajor.Major} represents {(decimal)topMajor.Count / rows.Count:P0} of visible applicants.",
+                $"{topCounty.County} contributes the most applicants ({topCounty.Count:N0}) to this view."
+            ]
+        };
+    }
 }
