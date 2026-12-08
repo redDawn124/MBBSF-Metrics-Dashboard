@@ -164,11 +164,30 @@ public static class DashboardViewModelFactory
         };
     }
 
-    public static bool IsGoogleFormsCommunicationMethodSupported(string method) =>
-        GoogleFormsCommunicationMethods.Any(option => string.Equals(option.Value, method, StringComparison.Ordinal));
+    private const string CanonicalBrendaHudsonMentor = "Dr. Brenda Boston-Hudson";
 
-    public static string GoogleFormsCommunicationMethodLabel(string method) =>
-        GoogleFormsCommunicationMethods.First(option => string.Equals(option.Value, method, StringComparison.Ordinal)).Text;
+    public static string NormalizeGoogleFormsMentor(string mentor)
+    {
+        var compactName = new string(mentor.Where(char.IsLetterOrDigit).ToArray());
+        return string.Equals(compactName, "DrBrendaBostonHudson", StringComparison.OrdinalIgnoreCase)
+            ? CanonicalBrendaHudsonMentor
+            : mentor.Trim();
+    }
+
+    public static IReadOnlyList<string> GoogleFormsMentorMatchValues(string mentor)
+    {
+        if (string.Equals(NormalizeGoogleFormsMentor(mentor), CanonicalBrendaHudsonMentor, StringComparison.OrdinalIgnoreCase))
+        {
+            return [
+                "Dr. Brenda Boston-Hudson",
+                "Dr. Brenda Boston Hudson",
+                "Dr Brenda Boston-Hudson",
+                "Dr Brenda Boston Hudson"
+            ];
+        }
+
+        return [mentor.Trim()];
+    }
 
     public static MetricSourceViewModel CreateGoogleFormsSource(
         IReadOnlyList<GoogleFormsContact> rows,
@@ -183,7 +202,7 @@ public static class DashboardViewModelFactory
             .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var contactsByMentor = rows
-            .GroupBy(contact => contact.MentorName)
+            .GroupBy(contact => NormalizeGoogleFormsMentor(contact.MentorName), StringComparer.OrdinalIgnoreCase)
             .Select(group => (Label: group.Key, Count: (decimal)group.Count()))
             .OrderBy(item => item.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -223,17 +242,23 @@ public static class DashboardViewModelFactory
             Id = "google-forms",
             FilterKind = DashboardFilterKind.GoogleForms,
             MentorOptions = allRows
-                .Select(contact => contact.MentorName)
+                .Select(contact => NormalizeGoogleFormsMentor(contact.MentorName))
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
-            CommunicationMethodOptions = GoogleFormsCommunicationMethods,
+            CommunicationMethodOptions = allRows
+                .Select(contact => contact.CommunicationMethod.Trim())
+                .Where(method => !string.IsNullOrWhiteSpace(method))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(method => method, StringComparer.OrdinalIgnoreCase)
+                .Select(method => new DashboardOptionViewModel { Value = method, Text = method })
+                .ToList(),
             Summary = CreateGoogleFormsSummary(rows),
             Kpis = new GoogleFormsKpiViewModel
             {
                 TotalInteractions = rows.Count,
-                UniqueMentors = rows.Select(contact => contact.MentorName).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                UniqueMentors = rows.Select(contact => NormalizeGoogleFormsMentor(contact.MentorName)).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                 UniqueMentees = rows.Select(contact => contact.MenteeName).Distinct(StringComparer.OrdinalIgnoreCase).Count()
             },
             Table = new DashboardTableViewModel
@@ -243,7 +268,7 @@ public static class DashboardViewModelFactory
                 Rows = rows.Select(contact => (IReadOnlyList<string>)new[]
                 {
                     contact.MenteeName,
-                    contact.MentorName,
+                    NormalizeGoogleFormsMentor(contact.MentorName),
                     contact.CommunicationMethod,
                     contact.AdditionalNotes
                 }).ToList()
@@ -272,13 +297,6 @@ public static class DashboardViewModelFactory
             }
         ]
     };
-
-    private static readonly IReadOnlyList<DashboardOptionViewModel> GoogleFormsCommunicationMethods =
-    [
-        new() { Value = "text-message", Text = "Text message" },
-        new() { Value = "email", Text = "Email" },
-        new() { Value = "in-person", Text = "In-person" }
-    ];
 
     public static MetricSourceViewModel CreateCognitoSource(
         IReadOnlyList<CognitoApplicant> rows,
@@ -409,7 +427,7 @@ public static class DashboardViewModelFactory
             .ThenBy(item => item.Method, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var interactionsByMentor = rows
-            .GroupBy(contact => contact.MentorName, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(contact => NormalizeGoogleFormsMentor(contact.MentorName), StringComparer.OrdinalIgnoreCase)
             .Select(group => (Mentor: group.Key, Count: group.Count()))
             .OrderByDescending(item => item.Count)
             .ThenBy(item => item.Mentor, StringComparer.OrdinalIgnoreCase)
@@ -420,7 +438,10 @@ public static class DashboardViewModelFactory
             .OrderByDescending(item => item.Count)
             .ThenBy(item => item.Mentee, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var uniqueMentors = interactionsByMentor.Count;
+        var uniqueMentors = rows
+            .Select(contact => NormalizeGoogleFormsMentor(contact.MentorName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
         var uniqueMentees = interactionsByMentee.Count;
         var mostUsedMethod = interactionsByMethod[0];
         var highestMentee = interactionsByMentee[0];

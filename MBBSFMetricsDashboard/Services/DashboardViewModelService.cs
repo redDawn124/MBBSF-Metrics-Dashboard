@@ -88,15 +88,16 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
         var query = db.GoogleFormsContacts.AsNoTracking();
         if (mentor is not null)
         {
+            var mentorMatchValues = DashboardViewModelFactory.GoogleFormsMentorMatchValues(mentor);
             query = query.Where(contact =>
-                EF.Functions.Collate(contact.MentorName, "NOCASE") == mentor);
+                mentorMatchValues.Contains(EF.Functions.Collate(contact.MentorName.Trim(), "NOCASE")));
         }
 
         if (communicationMethod is not null)
         {
-            var methodLabel = DashboardViewModelFactory.GoogleFormsCommunicationMethodLabel(communicationMethod);
+            communicationMethod = communicationMethod.Trim();
             query = query.Where(contact =>
-                EF.Functions.Collate(contact.CommunicationMethod, "NOCASE") == methodLabel);
+                EF.Functions.Collate(contact.CommunicationMethod.Trim(), "NOCASE") == communicationMethod);
         }
 
         if (frequency.HasValue)

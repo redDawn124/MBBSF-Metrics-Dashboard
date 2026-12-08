@@ -21,12 +21,6 @@ public sealed class GoogleFormsController(DashboardViewModelService dashboards) 
             return BadRequest("Frequency must be a non-negative whole number.");
         }
 
-        if (communicationMethod is not null &&
-            !DashboardViewModelFactory.IsGoogleFormsCommunicationMethodSupported(communicationMethod))
-        {
-            return BadRequest("Unsupported communication method.");
-        }
-
         var result = await dashboards.FilterGoogleFormsAsync(
             mentor,
             communicationMethod,
