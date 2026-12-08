@@ -7,6 +7,23 @@
 
 <section class="metrics-panel h-100">
     <h2 class="metrics-panel-title">Visual data</h2>
+    @if (Model.FilterKind == DashboardFilterKind.Coursera)
+    {
+        <div class="google-forms-kpis" aria-label="Coursera key metrics">
+            <article class="google-forms-kpi-card">
+                <h3>Students Enrolled</h3>
+                <p data-coursera-kpi="studentsEnrolled">@Model.CourseraKpis.StudentsEnrolled</p>
+            </article>
+            <article class="google-forms-kpi-card">
+                <h3>Average Completion</h3>
+                <p data-coursera-kpi="averageCompletion">@Model.CourseraKpis.AverageCompletion.ToString("0.0")%</p>
+            </article>
+            <article class="google-forms-kpi-card">
+                <h3>Average Hours Spent</h3>
+                <p data-coursera-kpi="averageHoursSpent">@Model.CourseraKpis.AverageHoursSpent.ToString("0.0")</p>
+            </article>
+        </div>
+    }
     @if (Model.FilterKind == DashboardFilterKind.GoogleForms)
     {
         <div class="google-forms-kpis" aria-label="Google Forms key metrics">
@@ -26,7 +43,8 @@
     }
     <div class="metrics-visual-shell@(Model.Charts.Count == 0 ? " metrics-empty" : "")"
          aria-label="@Model.Name visual data" data-google-forms-charts="@(Model.FilterKind == DashboardFilterKind.GoogleForms ? "true" : null)"
-         data-cognito-charts="@(Model.FilterKind == DashboardFilterKind.Cognito ? "true" : null)">
+         data-cognito-charts="@(Model.FilterKind == DashboardFilterKind.Cognito ? "true" : null)"
+         data-coursera-charts="@(Model.FilterKind == DashboardFilterKind.Coursera ? "true" : null)">
         @if (Model.Charts.Count == 0)
         {
             <p class="text-body-secondary small mb-0">Visualization will appear here.</p>

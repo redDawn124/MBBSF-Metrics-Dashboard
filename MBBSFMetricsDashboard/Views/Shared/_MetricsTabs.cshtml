@@ -40,6 +40,14 @@
                         }
                     </div>
 
+                    @if (source.FilterKind == DashboardFilterKind.Coursera)
+                    {
+                        <div class="coursera-selected-course" aria-label="Selected course">
+                            <span class="coursera-selected-course-label">Selected Course</span>
+                            <span class="coursera-selected-course-name" data-coursera-selected-course>@source.SelectedCourseraCourse</span>
+                        </div>
+                    }
+
                     <div class="row g-3 metrics-content-layout">
                         <div class="col-lg-7">
                             <partial name="_MetricTable" model="source" />

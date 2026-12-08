@@ -12,7 +12,6 @@ public static class DashboardViewModelFactory
     private static readonly IReadOnlyList<string> CourseraSortValues =
     [
         DefaultCourseraSort,
-        "course-name-ascending",
         "total-hours-ascending",
         "total-hours-descending",
         "completion-ascending",
@@ -55,6 +54,7 @@ public static class DashboardViewModelFactory
         IReadOnlyList<CourseraRecord> courseraRows,
         IReadOnlyList<GoogleFormsContact> googleFormsRows,
         IReadOnlyList<CognitoApplicant> cognitoRows,
+        string? courseraCourse,
         string courseraSort,
         string activeTabId)
     {
@@ -64,82 +64,98 @@ public static class DashboardViewModelFactory
             ActiveTabId = activeTabId,
             Sources =
             [
-                CreateCourseraSource(courseraRows, courseraSort),
+                CreateCourseraSource(courseraRows, courseraCourse, courseraSort),
                 CreateGoogleFormsSource(googleFormsRows, googleFormsRows, null, null, null),
                 CreateCognitoSource(cognitoRows)
             ]
         };
     }
 
-    private static MetricSourceViewModel CreateCourseraSource(IReadOnlyList<CourseraRecord> rows, string courseraSort)
-    {
-        var completionByStudentCourse = rows
-            .GroupBy(row => (Student: row.StudentName, Course: row.CourseName))
-            .Select(group => (
-                Student: group.Key.Student,
-                Course: group.Key.Course,
-                Hours: group.Average(row => (decimal)row.HoursSpent),
-                Completion: group.Average(row => (decimal)row.CompletionPercent)));
+    private sealed record CourseraStudentCourseMetrics(string Student, decimal Hours, decimal Completion);
 
-        var orderedCompletionByStudentCourse = courseraSort switch
+    public static MetricSourceViewModel CreateCourseraSource(
+        IReadOnlyList<CourseraRecord> allRows,
+        string? selectedCourse,
+        string courseraSort)
+    {
+        var courseOptions = allRows
+            .Select(row => row.CourseName.Trim())
+            .Where(course => course.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(course => course, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var canonicalCourse = selectedCourse is null
+            ? courseOptions.FirstOrDefault()
+            : courseOptions.FirstOrDefault(course => string.Equals(course, selectedCourse.Trim(), StringComparison.OrdinalIgnoreCase));
+        var rows = canonicalCourse is null
+            ? []
+            : allRows.Where(row => string.Equals(row.CourseName.Trim(), canonicalCourse, StringComparison.OrdinalIgnoreCase)).ToList();
+        var students = rows
+            .GroupBy(row => row.StudentName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(group => new CourseraStudentCourseMetrics(
+                group.OrderBy(row => row.StudentName, StringComparer.Ordinal).First().StudentName.Trim(),
+                group.Average(row => (decimal)row.HoursSpent),
+                group.Average(row => (decimal)row.CompletionPercent)));
+        var orderedStudents = courseraSort switch
         {
-            "course-name-ascending" => completionByStudentCourse
-                .OrderBy(item => item.Course).ThenBy(item => item.Student),
-            "total-hours-ascending" => completionByStudentCourse
-                .OrderBy(item => item.Hours).ThenBy(item => item.Student).ThenBy(item => item.Course),
-            "total-hours-descending" => completionByStudentCourse
-                .OrderByDescending(item => item.Hours).ThenBy(item => item.Student).ThenBy(item => item.Course),
-            "completion-ascending" => completionByStudentCourse
-                .OrderBy(item => item.Completion).ThenBy(item => item.Student).ThenBy(item => item.Course),
-            "completion-descending" => completionByStudentCourse
-                .OrderByDescending(item => item.Completion).ThenBy(item => item.Student).ThenBy(item => item.Course),
-            _ => completionByStudentCourse
-                .OrderBy(item => item.Student).ThenBy(item => item.Course)
+            "total-hours-ascending" => students.OrderBy(item => item.Hours).ThenBy(item => item.Student, StringComparer.OrdinalIgnoreCase),
+            "total-hours-descending" => students.OrderByDescending(item => item.Hours).ThenBy(item => item.Student, StringComparer.OrdinalIgnoreCase),
+            "completion-ascending" => students.OrderBy(item => item.Completion).ThenBy(item => item.Student, StringComparer.OrdinalIgnoreCase),
+            "completion-descending" => students.OrderByDescending(item => item.Completion).ThenBy(item => item.Student, StringComparer.OrdinalIgnoreCase),
+            _ => students.OrderBy(item => item.Student, StringComparer.OrdinalIgnoreCase)
         };
-        var chartItems = orderedCompletionByStudentCourse.ToList();
+        var chartItems = orderedStudents.ToList();
+        var kpis = chartItems.Count == 0
+            ? new CourseraKpiViewModel()
+            : new CourseraKpiViewModel
+            {
+                StudentsEnrolled = chartItems.Count,
+                AverageCompletion = chartItems.Average(item => item.Completion),
+                AverageHoursSpent = chartItems.Average(item => item.Hours)
+            };
 
         return new MetricSourceViewModel
         {
             Name = "Coursera",
             Id = "coursera",
             FilterKind = DashboardFilterKind.Coursera,
+            CourseraCourseOptions = courseOptions,
+            SelectedCourseraCourse = canonicalCourse ?? string.Empty,
             SelectedCourseraSort = courseraSort,
             CourseraSortOptions =
             [
                 new() { Value = DefaultCourseraSort, Text = "Student Name (A–Z)" },
-                new() { Value = "course-name-ascending", Text = "Course Name (A–Z)" },
                 new() { Value = "total-hours-ascending", Text = "Total Hours (Ascending)" },
                 new() { Value = "total-hours-descending", Text = "Total Hours (Descending)" },
                 new() { Value = "completion-ascending", Text = "Completion % (Ascending)" },
                 new() { Value = "completion-descending", Text = "Completion % (Descending)" }
             ],
-            Summary = CreateCourseraSummary(rows),
+            CourseraKpis = kpis,
+            Summary = CreateCourseraSummary(canonicalCourse, chartItems),
             Table = new DashboardTableViewModel
             {
-                Columns = ["Student Name", "Course Name/ID", "Hours Spent", "Completion %"],
-                Rows = rows.Select(row => (IReadOnlyList<string>)new[]
+                Columns = ["Student Name", "Hours Spent", "Completion Percentage"],
+                Rows = chartItems.Select(item => (IReadOnlyList<string>)new[]
                 {
-                    row.StudentName,
-                    row.CourseName,
-                    row.HoursSpent.ToString("0.##", CultureInfo.InvariantCulture),
-                    $"{row.CompletionPercent}%"
+                    item.Student,
+                    item.Hours.ToString("0.##", CultureInfo.InvariantCulture),
+                    $"{item.Completion.ToString("0.##", CultureInfo.InvariantCulture)}%"
                 }).ToList()
             },
-            Charts =
+            Charts = chartItems.Count == 0 ? [] :
             [
                 new DashboardChartViewModel
                 {
                     Id = "coursera-completion-chart",
-                    Title = "Completion Percentage by Student and Course",
+                    Title = "Completion Percentage by Student",
                     Type = "bar",
                     Labels = chartItems.Select(item => item.Student).ToList(),
-                    SubLabels = chartItems.Select(item => item.Course).ToList(),
                     MaxValue = 100m,
                     Series =
                     [
                         new DashboardSeriesViewModel
                         {
-                            Label = "Completion %",
+                            Label = "Completion Percentage",
                             Values = chartItems.Select(item => item.Completion).ToList()
                         }
                     ]
@@ -343,46 +359,38 @@ public static class DashboardViewModelFactory
         ]
     };
 
-    private static DashboardSummaryViewModel CreateCourseraSummary(IReadOnlyList<CourseraRecord> rows)
+    private static DashboardSummaryViewModel CreateCourseraSummary(
+        string? selectedCourse,
+        IReadOnlyList<CourseraStudentCourseMetrics> students)
     {
-        if (rows.Count == 0)
+        if (selectedCourse is null || students.Count == 0)
         {
             return new DashboardSummaryViewModel();
         }
 
-        var completionByStudentCourse = rows
-            .GroupBy(row => (row.StudentName, row.CourseName))
-            .Select(group => new
-            {
-                group.Key.StudentName,
-                group.Key.CourseName,
-                Completion = group.Average(row => (decimal)row.CompletionPercent)
-            })
-            .OrderByDescending(item => item.Completion)
-            .ThenBy(item => item.StudentName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        var totalHours = rows.Sum(row => row.HoursSpent);
-        var averageCompletion = rows.Average(row => row.CompletionPercent);
-        var uniqueStudents = rows.Select(row => row.StudentName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        var uniqueCourses = rows.Select(row => row.CourseName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        var topCompletion = completionByStudentCourse[0];
+        var averageCompletion = students.Average(student => student.Completion);
+        var averageHours = students.Average(student => student.Hours);
+        var below75Count = students.Count(student => student.Completion < 75m);
+        var highHoursLowCompletionCount = students.Count(student =>
+            student.Hours > averageHours && student.Completion < 50m);
+        var engagement = averageCompletion >= 75m ? "high" : averageCompletion >= 50m ? "moderate" : "low";
 
         return new DashboardSummaryViewModel
         {
             HasData = true,
-            Overview = $"The current Coursera view contains {rows.Count:N0} records from {uniqueStudents:N0} students across {uniqueCourses:N0} courses. Students logged {totalHours:N1} total hours, with an average recorded completion of {averageCompletion:N1}%. The highest average completion is {topCompletion.Completion:N1}% for {topCompletion.StudentName} in {topCompletion.CourseName}.",
+            Overview = $"The selected course, {selectedCourse}, has {students.Count:N0} enrolled students in the current dataset. Average completion is {averageCompletion:N1}% and average time spent is {averageHours:N1} hours per student. Overall completion indicates {engagement} course engagement.",
             KeyMetrics =
             [
-                $"Records: {rows.Count:N0}",
-                $"Students: {uniqueStudents:N0}",
-                $"Courses: {uniqueCourses:N0}",
-                $"Total learning hours: {totalHours:N1}",
-                $"Average completion: {averageCompletion:N1}%"
+                $"Selected course: {selectedCourse}",
+                $"Students enrolled: {students.Count:N0}",
+                $"Average completion: {averageCompletion:N1}%",
+                $"Average hours spent: {averageHours:N1}"
             ],
             Trends =
             [
-                $"Highest average completion: {topCompletion.CourseName} ({topCompletion.StudentName}), {topCompletion.Completion:N1}%.",
-                $"Completion values range from {completionByStudentCourse[^1].Completion:N1}% to {topCompletion.Completion:N1}% across student-course combinations."
+                $"{below75Count:N0} of {students.Count:N0} students ({(decimal)below75Count / students.Count:P0}) are below 75% completion.",
+                $"Average engagement is {engagement}, based on {averageCompletion:N1}% average completion.",
+                $"{highHoursLowCompletionCount:N0} students have above-average hours spent and completion below 50%."
             ]
         };
     }

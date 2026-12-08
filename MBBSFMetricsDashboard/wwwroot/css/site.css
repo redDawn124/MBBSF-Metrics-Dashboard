@@ -394,6 +394,36 @@ body {
   font-weight: 600;
 }
 
+.coursera-course-field {
+  max-width: 42rem;
+}
+
+.coursera-selected-course {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #cfe0ff;
+  border-radius: 0.5rem;
+  background-color: #f4f8ff;
+}
+
+.coursera-selected-course-label {
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.coursera-selected-course-name {
+  color: #0d3d86;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .coursera-filter-badge {
   padding: 0.2rem 0.55rem;
   color: #0d6efd;

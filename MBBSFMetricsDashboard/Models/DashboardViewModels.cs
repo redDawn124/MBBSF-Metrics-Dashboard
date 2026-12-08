@@ -19,8 +19,11 @@ public class MetricSourceViewModel
     public string Name { get; init; } = string.Empty;
     public string Id { get; init; } = string.Empty;
     public DashboardFilterKind FilterKind { get; init; }
+    public IReadOnlyList<string> CourseraCourseOptions { get; init; } = [];
+    public string SelectedCourseraCourse { get; init; } = string.Empty;
     public IReadOnlyList<DashboardOptionViewModel> CourseraSortOptions { get; init; } = [];
     public string SelectedCourseraSort { get; init; } = "student-name-ascending";
+    public CourseraKpiViewModel CourseraKpis { get; init; } = new();
     public IReadOnlyList<string> MentorOptions { get; init; } = [];
     public IReadOnlyList<DashboardOptionViewModel> CommunicationMethodOptions { get; init; } = [];
     public IReadOnlyList<string> FloridaCountyOptions { get; init; } = [];

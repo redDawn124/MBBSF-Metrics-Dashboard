@@ -1,15 +1,28 @@
 @model MetricSourceViewModel
 
 <section class="dashboard-filter-panel coursera-filter-panel" id="@Model.Id-filter-panel" aria-labelledby="@Model.Id-filter-title" hidden>
-    <form method="get" class="coursera-filter-form">
-        <input type="hidden" name="activeTab" value="@Model.Id" />
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
-            <h2 class="coursera-filter-title mb-0" id="@Model.Id-filter-title">Filter Coursera Data By:</h2>
-            <span class="coursera-filter-badge">Illustrative selections</span>
+    <form method="get" action="@Url.Action("Filter", "Coursera")" class="coursera-filter-form" data-coursera-filter>
+        <h2 class="coursera-filter-title mb-4" id="@Model.Id-filter-title">Filter Coursera Data</h2>
+
+        <div class="google-forms-filter-field coursera-course-field">
+            <label class="form-label" for="coursera-course">Course</label>
+            <select class="form-select" id="coursera-course" name="course" required>
+                @if (Model.CourseraCourseOptions.Count == 0)
+                {
+                    <option value="" selected disabled>No courses available</option>
+                }
+                else
+                {
+                    @foreach (var course in Model.CourseraCourseOptions)
+                    {
+                        <option value="@course" selected="@(course == Model.SelectedCourseraCourse ? "selected" : null)">@course</option>
+                    }
+                }
+            </select>
         </div>
 
-        <fieldset class="coursera-filter-options">
-            <legend class="visually-hidden">Choose how to filter Coursera data</legend>
+        <fieldset class="coursera-filter-options mt-4">
+            <legend class="form-label">Optional sorting</legend>
             @foreach (var option in Model.CourseraSortOptions)
             {
                 <label class="form-check">
@@ -20,8 +33,9 @@
             }
         </fieldset>
 
+        <div class="google-forms-filter-error" role="alert" data-coursera-error hidden></div>
         <div class="coursera-filter-actions d-flex flex-wrap gap-2">
-            <button type="submit" class="btn btn-primary">Apply Filter</button>
+            <button type="submit" class="btn btn-primary" disabled="@(Model.CourseraCourseOptions.Count == 0 ? "disabled" : null)">Apply Filter</button>
             <button type="button" class="btn btn-outline-secondary" data-filter-close>Cancel</button>
         </div>
     </form>

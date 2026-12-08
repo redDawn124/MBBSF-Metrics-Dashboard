@@ -76,12 +76,28 @@ public class UploadController(DashboardDbContext db, ILogger<UploadController> l
     private async Task<string> ImportCoursera(IFormFile file)
     {
         var rows = ReadTable(file,
-            ["Name", "Course", "Estimated Learning Hours", "Overall Progress"]);
+            ["Name", "Course", "Estimated Learning Hours", "Overall Progress"],
+            ["Email", "Course ID"]);
 
         var records = new List<CourseraRecord>();
+        var uniqueEnrollmentKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int duplicates = 0;
 
         foreach (var row in rows)
         {
+            var studentName = Field(row[0], 200);
+            var courseName = Field(row[1], 100);
+            var email = row[4].Trim();
+            var courseId = row[5].Trim();
+            var enrollmentKey = !string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(courseId)
+                ? $"email:{email}\u001f{courseId}"
+                : $"name:{studentName}\u001f{courseName}";
+            if (!uniqueEnrollmentKeys.Add(enrollmentKey))
+            {
+                duplicates++;
+                continue;
+            }
+
             if (!double.TryParse(row[2], NumberStyles.Float,
                 CultureInfo.InvariantCulture, out double hours) ||
                 !double.IsFinite(hours) || hours < 0 ||
@@ -94,8 +110,8 @@ public class UploadController(DashboardDbContext db, ILogger<UploadController> l
 
             records.Add(new CourseraRecord
             {
-                StudentName = Field(row[0], 200),
-                CourseName = Field(row[1], 100),
+                StudentName = studentName,
+                CourseName = courseName,
                 HoursSpent = hours,
                 CompletionPercent = (int)Math.Round(
                     progress, MidpointRounding.AwayFromZero)
@@ -114,7 +130,7 @@ public class UploadController(DashboardDbContext db, ILogger<UploadController> l
             DashboardDatabaseInitializer.CourseraSource,
             file, records.Count);
 
-        return $"Imported {records.Count} Coursera records.";
+        return $"Imported {records.Count} unique Coursera enrollments. Skipped {duplicates} duplicate enrollments.";
     }
 
     // Google Forms CSV and Excel import
@@ -271,7 +287,8 @@ public class UploadController(DashboardDbContext db, ILogger<UploadController> l
 
     // Read CSV or Excel files using their column headers
     private static List<string[]> ReadTable(IFormFile file,
-        string[] requiredHeaders)
+        string[] requiredHeaders,
+        string[]? optionalHeaders = null)
     {
         var raw = new List<string[]>();
 
@@ -313,18 +330,23 @@ public class UploadController(DashboardDbContext db, ILogger<UploadController> l
             .Select(h => h.Trim().TrimStart('\uFEFF'))
             .ToArray();
 
-        var indices = requiredHeaders
+        var requiredIndices = requiredHeaders
             .Select(h => Array.FindIndex(headers,
                 x => x.Equals(h, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
 
-        if (indices.Any(i => i < 0))
+        if (requiredIndices.Any(i => i < 0))
             throw new InvalidDataException();
+
+        var optionalIndices = (optionalHeaders ?? [])
+            .Select(h => Array.FindIndex(headers,
+                x => x.Equals(h, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
 
         return raw.Skip(1)
             .Where(r => r.Any(v => !string.IsNullOrWhiteSpace(v)))
-            .Select(r => indices
-                .Select(i => i < r.Length ? r[i].Trim() : "")
+            .Select(r => requiredIndices.Concat(optionalIndices)
+                .Select(i => i >= 0 && i < r.Length ? r[i].Trim() : "")
                 .ToArray())
             .ToList();
     }

@@ -10,20 +10,15 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
         bool canEdit,
         string? courseraSort = null,
         string? activeTabId = null,
+        string? courseraCourse = null,
         CancellationToken cancellationToken = default)
     {
         var selectedCourseraSort = DashboardViewModelFactory.NormalizeCourseraSort(courseraSort);
-        var courseraQuery = db.CourseraRecords.AsNoTracking();
-        courseraQuery = selectedCourseraSort switch
-        {
-            "course-name-ascending" => courseraQuery.OrderBy(row => row.CourseName).ThenBy(row => row.StudentName),
-            "total-hours-ascending" => courseraQuery.OrderBy(row => row.HoursSpent).ThenBy(row => row.StudentName).ThenBy(row => row.CourseName),
-            "total-hours-descending" => courseraQuery.OrderByDescending(row => row.HoursSpent).ThenBy(row => row.StudentName).ThenBy(row => row.CourseName),
-            "completion-ascending" => courseraQuery.OrderBy(row => row.CompletionPercent).ThenBy(row => row.StudentName).ThenBy(row => row.CourseName),
-            "completion-descending" => courseraQuery.OrderByDescending(row => row.CompletionPercent).ThenBy(row => row.StudentName).ThenBy(row => row.CourseName),
-            _ => courseraQuery.OrderBy(row => row.StudentName).ThenBy(row => row.CourseName)
-        };
-        var courseraRows = await courseraQuery.ToListAsync(cancellationToken);
+        var courseraRows = await db.CourseraRecords
+            .AsNoTracking()
+            .OrderBy(row => row.CourseName)
+            .ThenBy(row => row.StudentName)
+            .ToListAsync(cancellationToken);
 
         var googleFormsRows = await db.GoogleFormsContacts
             .AsNoTracking()
@@ -41,8 +36,44 @@ public sealed class DashboardViewModelService(DashboardDbContext db)
             courseraRows,
             googleFormsRows,
             cognitoRows,
+            courseraCourse,
             selectedCourseraSort,
             DashboardViewModelFactory.NormalizeActiveTabId(activeTabId));
+    }
+
+    public async Task<CourseraFilterResultViewModel?> FilterCourseraAsync(
+        string course,
+        string? courseraSort,
+        CancellationToken cancellationToken = default)
+    {
+        var selectedCourseraSort = DashboardViewModelFactory.NormalizeCourseraSort(courseraSort);
+        var availableCourses = await db.CourseraRecords
+            .AsNoTracking()
+            .Select(row => row.CourseName.Trim())
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var selectedCourse = availableCourses.FirstOrDefault(value =>
+            string.Equals(value, course.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (selectedCourse is null)
+        {
+            return null;
+        }
+
+        var rows = await db.CourseraRecords
+            .AsNoTracking()
+            .Where(row => EF.Functions.Collate(row.CourseName.Trim(), "NOCASE") == selectedCourse)
+            .OrderBy(row => row.StudentName)
+            .ToListAsync(cancellationToken);
+        var source = DashboardViewModelFactory.CreateCourseraSource(rows, selectedCourse, selectedCourseraSort);
+        return new CourseraFilterResultViewModel
+        {
+            SelectedCourse = source.SelectedCourseraCourse,
+            Table = source.Table,
+            Charts = source.Charts,
+            Summary = source.Summary,
+            Kpis = source.CourseraKpis,
+            HasResults = source.Table.Rows.Count > 0
+        };
     }
 
     public async Task<GoogleFormsFilterResultViewModel> FilterGoogleFormsAsync(
