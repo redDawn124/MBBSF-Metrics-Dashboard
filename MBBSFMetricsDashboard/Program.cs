@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.EntityFrameworkCore;
 using MBBSFMetricsDashboard.Data;
@@ -8,6 +9,8 @@ using MBBSFMetricsDashboard.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
+
+builder.Services.Configure<FormOptions>(options => options.ValueCountLimit = 50_000);
 builder.Services.AddDbContext<DashboardDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Dashboard")));
 builder.Services.AddScoped<DashboardViewModelService>();
