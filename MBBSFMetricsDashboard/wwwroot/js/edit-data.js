@@ -9,11 +9,17 @@
     var addModalElement = document.getElementById("addDataModal");
     var deleteModalElement = document.getElementById("deleteRowModal");
     var exitModalElement = document.getElementById("exitConfirmModal");
+    var generalError = document.getElementById("edit-data-general-error");
+    var tracksDirtyInput = document.getElementById("tracks-dirty-rows");
     var addFields = Array.prototype.slice.call(document.querySelectorAll("[data-add-field]"));
     var nextRowIndex = parseInt(form.dataset.nextRowIndex || "0", 10);
     var pendingDeleteRow = null;
     var pendingExitHref = null;
     var dirty = false;
+
+    // Tell the server that per-row IsDirty markers can be trusted for this
+    // page, so untouched rows can be skipped on save.
+    if (tracksDirtyInput) tracksDirtyInput.value = "true";
 
     function show(element) {
         window.bootstrap.Modal.getOrCreateInstance(element).show();
@@ -27,10 +33,35 @@
         dirty = true;
     }
 
-    form.addEventListener("input", markDirty);
-    form.addEventListener("change", markDirty);
-    form.addEventListener("submit", function () {
-        dirty = false;
+    function markRowDirty(row) {
+        if (!row) return;
+        row.dataset.dirty = "true";
+        var input = row.querySelector(".edit-row-dirty-input");
+        if (input) input.value = "true";
+    }
+
+    function submitButtons() {
+        return Array.prototype.slice.call(document.querySelectorAll('button[type="submit"]'))
+            .filter(function (button) { return button.form === form; });
+    }
+
+    function setSubmitting(value) {
+        submitButtons().forEach(function (button) {
+            button.disabled = value;
+        });
+    }
+
+    form.addEventListener("input", function (event) {
+        markDirty();
+        markRowDirty(event.target.closest(".edit-data-row"));
+    });
+    form.addEventListener("change", function (event) {
+        markDirty();
+        markRowDirty(event.target.closest(".edit-data-row"));
+    });
+    form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        submitJson();
     });
     window.addEventListener("beforeunload", function (event) {
         if (!dirty) return;
@@ -100,6 +131,7 @@
             if (target) target.value = input.value.trim();
         });
 
+        markRowDirty(row);
         markDirty();
         hide(addModalElement);
         row.scrollIntoView({ block: "nearest" });
@@ -138,4 +170,126 @@
         dirty = false;
         if (pendingExitHref) window.location.href = pendingExitHref;
     });
+
+    // Collect only the rows that actually changed, plus new and deleted rows.
+    function collectRows() {
+        var elements = [];
+        var rows = [];
+        var rowElements = Array.prototype.slice.call(rowsBody.querySelectorAll(".edit-data-row"));
+
+        rowElements.forEach(function (row) {
+            var keyInput = row.querySelector('input[name$=".Key"]');
+            var idInput = row.querySelector('input[name$=".DatabaseId"]');
+            var deletedInput = row.querySelector(".edit-row-deleted-input");
+            var dirtyInput = row.querySelector(".edit-row-dirty-input");
+
+            var databaseId = idInput ? parseInt(idInput.value || "0", 10) : 0;
+            var isDeleted = deletedInput ? deletedInput.value === "true" : false;
+            var isDirty = dirtyInput ? dirtyInput.value === "true" : false;
+
+            if (!isDeleted && databaseId > 0 && !isDirty) return;
+
+            // Deleted rows only need their id; their field values are ignored.
+            var values = isDeleted ? [] : Array.prototype.slice.call(row.querySelectorAll("[data-value-index]"))
+                .sort(function (a, b) {
+                    return Number(a.dataset.valueIndex) - Number(b.dataset.valueIndex);
+                })
+                .map(function (input) { return input.value; });
+
+            rows.push({
+                key: keyInput ? keyInput.value : "",
+                databaseId: databaseId,
+                isDeleted: isDeleted,
+                values: values
+            });
+            elements.push(row);
+        });
+
+        return { rows: rows, elements: elements };
+    }
+
+    function clearErrors() {
+        if (generalError) generalError.textContent = "";
+        form.querySelectorAll(".edit-data-field-error").forEach(function (span) {
+            span.textContent = "";
+        });
+    }
+
+    function showErrors(result, elements) {
+        clearErrors();
+        var general = result && (result.generalError || result.GeneralError);
+        if (general && generalError) generalError.textContent = general;
+
+        var errors = (result && (result.errors || result.Errors)) || [];
+        errors.forEach(function (error) {
+            var rowIndex = error.rowIndex !== undefined ? error.rowIndex : error.RowIndex;
+            var fieldIndex = error.fieldIndex !== undefined ? error.fieldIndex : error.FieldIndex;
+            var message = error.message !== undefined ? error.message : error.Message;
+            var row = elements[rowIndex];
+            if (!row) return;
+            var span = row.querySelector('[data-error-index="' + fieldIndex + '"]');
+            if (span) span.textContent = message;
+        });
+    }
+
+    function submitJson() {
+        clearErrors();
+        var collected = collectRows();
+        var url = form.dataset.saveUrl;
+
+        // No fetch support: fall back to the normal form POST. The server will
+        // apply every row because it still honors the TracksDirtyRows marker.
+        if (!url || !window.fetch) {
+            form.submit();
+            return;
+        }
+
+        var token = form.querySelector('input[name="__RequestVerificationToken"]');
+        var headers = { "Content-Type": "application/json" };
+        if (token) headers["RequestVerificationToken"] = token.value;
+
+        var datasetInput = form.querySelector('input[name="DatasetId"]');
+        var datasetId = datasetInput ? datasetInput.value : "";
+
+        setSubmitting(true);
+
+        fetch(url, {
+            method: "POST",
+            headers: headers,
+            credentials: "same-origin",
+            body: JSON.stringify({ datasetId: datasetId, rows: collected.rows })
+        }).then(function (response) {
+            if (response.redirected) {
+                window.location.href = response.url;
+                return null;
+            }
+            return response.text().then(function (text) {
+                var data = {};
+                if (text) {
+                    try { data = JSON.parse(text); } catch (error) { data = {}; }
+                }
+                return { ok: response.ok, data: data };
+            });
+        }).then(function (result) {
+            if (!result) return;
+
+            if (result.ok && result.data && result.data.success) {
+                dirty = false;
+                window.location.href = result.data.redirectUrl ||
+                    ("/Admin/Dashboard?tab=" + encodeURIComponent(datasetId));
+                return;
+            }
+
+            setSubmitting(false);
+            showErrors(result.data, collected.elements);
+            if (generalError && !generalError.textContent) {
+                generalError.textContent = "The data could not be saved. Review the highlighted fields and try again.";
+            }
+        }).catch(function () {
+            setSubmitting(false);
+            if (generalError) {
+                generalError.textContent = "Could not save changes. Check your connection and try again.";
+            }
+        });
+    }
 })();

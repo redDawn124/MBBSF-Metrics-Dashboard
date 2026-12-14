@@ -20,11 +20,14 @@
        class="btn btn-outline-secondary" data-exit-link>Exit</a>
 </div>
 
-<form asp-action="Save" method="post" id="edit-data-form" data-next-row-index="@nextRowIndex">
+<form asp-action="Save" method="post" id="edit-data-form" data-next-row-index="@nextRowIndex"
+      data-save-url="@Url.Action("SaveJson", "EditData")">
     @Html.AntiForgeryToken()
     <input type="hidden" asp-for="DatasetId" />
     <input type="hidden" asp-for="DatasetName" />
+    <input type="hidden" name="TracksDirtyRows" id="tracks-dirty-rows" value="false" />
     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+    <div id="edit-data-general-error" class="text-danger mb-3" role="alert"></div>
 
     <section class="metrics-panel">
         <h2 class="metrics-panel-title">Data</h2>
@@ -55,24 +58,28 @@
                                             <input asp-for="Rows[rowIndex].DatabaseId" type="hidden" />
                                             <input type="hidden" name="Rows[@rowIndex].IsDeleted" class="edit-row-deleted-input"
                                                    value="@(row.IsDeleted ? "true" : "false")" />
+                                            <input type="hidden" name="Rows[@rowIndex].IsDirty" class="edit-row-dirty-input"
+                                                   value="@(row.IsDirty ? "true" : "false")" />
                                         }
-                                        <input asp-for="Rows[rowIndex].Fields[fieldIndex].Name" type="hidden" />
                                         @if (column.Kind == EditableFieldKind.Textarea)
                                         {
                                             <textarea asp-for="Rows[rowIndex].Fields[fieldIndex].Value" class="form-control edit-data-notes"
-                                                      rows="3" maxlength="@column.MaxLength"></textarea>
+                                                      data-value-index="@fieldIndex" rows="3" maxlength="@column.MaxLength"></textarea>
                                         }
                                         else if (column.Kind == EditableFieldKind.Number)
                                         {
                                             <input asp-for="Rows[rowIndex].Fields[fieldIndex].Value" class="form-control edit-data-number"
+                                                   data-value-index="@fieldIndex"
                                                    type="number" min="@column.NumberMin" max="@column.NumberMax" step="@column.NumberStep" />
                                         }
                                         else
                                         {
                                             <input asp-for="Rows[rowIndex].Fields[fieldIndex].Value" class="form-control"
+                                                   data-value-index="@fieldIndex"
                                                    type="text" maxlength="@column.MaxLength" />
                                         }
                                         <span asp-validation-for="Rows[rowIndex].Fields[fieldIndex].Value"
+                                              data-error-index="@fieldIndex"
                                               class="text-danger edit-data-field-error"></span>
                                     </td>
                                 }
@@ -179,29 +186,33 @@
         @foreach (var (column, fieldIndex) in Model.Columns.Select((column, index) => (column, index)))
         {
             <td>
-                <input type="hidden" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Name" value="@column.Name" />
                 @if (column.Kind == EditableFieldKind.Textarea)
                 {
                     <textarea class="form-control edit-data-notes" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Value"
-                              data-new-value="@fieldIndex" rows="3" maxlength="@column.MaxLength"></textarea>
+                              data-value-index="@fieldIndex" data-new-value="@fieldIndex"
+                              rows="3" maxlength="@column.MaxLength"></textarea>
                 }
                 else if (column.Kind == EditableFieldKind.Number)
                 {
                     <input class="form-control edit-data-number" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Value"
-                           data-new-value="@fieldIndex" type="number" min="@column.NumberMin"
+                           data-value-index="@fieldIndex" data-new-value="@fieldIndex"
+                           type="number" min="@column.NumberMin"
                            max="@column.NumberMax" step="@column.NumberStep" />
                 }
                 else
                 {
                     <input class="form-control" name="Rows[__ROW_INDEX__].Fields[@fieldIndex].Value"
-                           data-new-value="@fieldIndex" type="text" maxlength="@column.MaxLength" />
+                           data-value-index="@fieldIndex" data-new-value="@fieldIndex"
+                           type="text" maxlength="@column.MaxLength" />
                 }
+                <span data-error-index="@fieldIndex" class="text-danger edit-data-field-error"></span>
             </td>
         }
         <td>
             <input type="hidden" name="Rows[__ROW_INDEX__].Key" value="new-__ROW_KEY__" />
             <input type="hidden" name="Rows[__ROW_INDEX__].DatabaseId" value="0" />
             <input type="hidden" name="Rows[__ROW_INDEX__].IsDeleted" class="edit-row-deleted-input" value="false" />
+            <input type="hidden" name="Rows[__ROW_INDEX__].IsDirty" class="edit-row-dirty-input" value="true" />
             <button type="button" class="btn btn-sm btn-outline-danger" data-delete-row aria-label="Delete row">Delete</button>
         </td>
     </tr>

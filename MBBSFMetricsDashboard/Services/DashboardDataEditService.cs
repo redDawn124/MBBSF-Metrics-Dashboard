@@ -91,8 +91,6 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
         if (shell is null) return SaveResult.Failed("Unknown dataset.");
 
         var columns = shell.Columns;
-        var fieldIndexes = columns.Select((field, index) => (field.Name, index))
-            .ToDictionary(item => item.Name, item => item.index, StringComparer.Ordinal);
         var errors = new List<EditFieldError>();
         var rowsToApply = new List<ParsedRow>();
         var idsToDelete = new HashSet<int>();
@@ -106,11 +104,17 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                 continue;
             }
 
+            // When the client tracks changes we can skip untouched existing rows
+            // entirely: no validation pass and no database read.
+            if (model.TracksDirtyRows && row.DatabaseId > 0 && !row.IsDirty) continue;
+
+            // Fields are bound by column position; the view no longer posts names.
             var values = new string[columns.Count];
-            foreach (var field in row.Fields)
+            for (var fieldIndex = 0; fieldIndex < columns.Count; fieldIndex++)
             {
-                if (fieldIndexes.TryGetValue(field.Name, out var fieldIndex))
-                    values[fieldIndex] = field.Value ?? string.Empty;
+                values[fieldIndex] = fieldIndex < row.Fields.Count
+                    ? row.Fields[fieldIndex].Value ?? string.Empty
+                    : string.Empty;
             }
 
             var rowHasError = false;
@@ -167,31 +171,72 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
 
         if (errors.Count > 0) return SaveResult.Failed(errors);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Nothing changed: skip the transaction and the state update entirely.
+        if (idsToDelete.Count == 0 && rowsToApply.Count == 0) return SaveResult.Succeeded();
+
         var key = model.DatasetId.ToLowerInvariant();
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var rowCount = key switch
+        {
+            "coursera" => await db.CourseraRecords.CountAsync(cancellationToken),
+            "google-forms" => await db.GoogleFormsContacts.CountAsync(cancellationToken),
+            "cognito" => await db.CognitoApplicants.CountAsync(cancellationToken),
+            _ => 0
+        };
+
+        var deletedCount = 0;
         if (idsToDelete.Count > 0)
+        {
+            deletedCount = key switch
+            {
+                "coursera" => await db.CourseraRecords.Where(row => idsToDelete.Contains(row.Id))
+                    .ExecuteDeleteAsync(cancellationToken),
+                "google-forms" => await db.GoogleFormsContacts.Where(row => idsToDelete.Contains(row.Id))
+                    .ExecuteDeleteAsync(cancellationToken),
+                "cognito" => await db.CognitoApplicants.Where(row => idsToDelete.Contains(row.Id))
+                    .ExecuteDeleteAsync(cancellationToken),
+                _ => 0
+            };
+        }
+
+        // Load every row that needs updating once per dataset instead of one
+        // FindAsync call per row.
+        var courseraById = new Dictionary<int, CourseraRecord>();
+        var googleFormsById = new Dictionary<int, GoogleFormsContact>();
+        var cognitoById = new Dictionary<int, CognitoApplicant>();
+        var existingIds = rowsToApply
+            .Where(row => !IsNewRow(row))
+            .Select(row => row.DatabaseId)
+            .ToHashSet();
+
+        if (existingIds.Count > 0)
         {
             switch (key)
             {
                 case "coursera":
-                    await db.CourseraRecords.Where(row => idsToDelete.Contains(row.Id))
-                        .ExecuteDeleteAsync(cancellationToken);
+                    courseraById = await db.CourseraRecords
+                        .Where(row => existingIds.Contains(row.Id))
+                        .ToDictionaryAsync(row => row.Id, cancellationToken);
                     break;
                 case "google-forms":
-                    await db.GoogleFormsContacts.Where(row => idsToDelete.Contains(row.Id))
-                        .ExecuteDeleteAsync(cancellationToken);
+                    googleFormsById = await db.GoogleFormsContacts
+                        .Where(row => existingIds.Contains(row.Id))
+                        .ToDictionaryAsync(row => row.Id, cancellationToken);
                     break;
                 case "cognito":
-                    await db.CognitoApplicants.Where(row => idsToDelete.Contains(row.Id))
-                        .ExecuteDeleteAsync(cancellationToken);
+                    cognitoById = await db.CognitoApplicants
+                        .Where(row => existingIds.Contains(row.Id))
+                        .ToDictionaryAsync(row => row.Id, cancellationToken);
                     break;
             }
         }
 
+        var insertedCount = 0;
         foreach (var row in rowsToApply)
         {
-            var isNew = row.DatabaseId <= 0 || row.Key.StartsWith("new-", StringComparison.OrdinalIgnoreCase);
+            var isNew = IsNewRow(row);
             switch (key)
             {
                 case "coursera":
@@ -200,12 +245,11 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     {
                         coursera = new CourseraRecord();
                         db.CourseraRecords.Add(coursera);
+                        insertedCount++;
                     }
-                    else
+                    else if (!courseraById.TryGetValue(row.DatabaseId, out coursera!))
                     {
-                        var found = await db.CourseraRecords.FindAsync([row.DatabaseId], cancellationToken);
-                        if (found is null) return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
-                        coursera = found;
+                        return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
                     }
                     coursera.StudentName = row.Values[0].Trim();
                     coursera.CourseName = row.Values[1].Trim();
@@ -219,12 +263,11 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     {
                         contact = new GoogleFormsContact();
                         db.GoogleFormsContacts.Add(contact);
+                        insertedCount++;
                     }
-                    else
+                    else if (!googleFormsById.TryGetValue(row.DatabaseId, out contact!))
                     {
-                        var found = await db.GoogleFormsContacts.FindAsync([row.DatabaseId], cancellationToken);
-                        if (found is null) return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
-                        contact = found;
+                        return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
                     }
                     contact.MenteeName = row.Values[0].Trim();
                     contact.MentorName = row.Values[1].Trim();
@@ -238,12 +281,11 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     {
                         applicant = new CognitoApplicant();
                         db.CognitoApplicants.Add(applicant);
+                        insertedCount++;
                     }
-                    else
+                    else if (!cognitoById.TryGetValue(row.DatabaseId, out applicant!))
                     {
-                        var found = await db.CognitoApplicants.FindAsync([row.DatabaseId], cancellationToken);
-                        if (found is null) return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
-                        applicant = found;
+                        return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
                     }
                     applicant.ApplicantName = row.Values[0].Trim();
                     applicant.SchoolLocation = row.Values[1].Trim();
@@ -253,25 +295,21 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
             }
         }
 
-        await db.SaveChangesAsync(cancellationToken);
-
-        var rowCount = key switch
-        {
-            "coursera" => await db.CourseraRecords.CountAsync(cancellationToken),
-            "google-forms" => await db.GoogleFormsContacts.CountAsync(cancellationToken),
-            "cognito" => await db.CognitoApplicants.CountAsync(cancellationToken),
-            _ => 0
-        };
+        // Data rows and dataset state now commit together in a single SaveChanges.
+        var newRowCount = rowCount - deletedCount + insertedCount;
         var state = await db.DatasetStates.FindAsync([shell.StateSource], cancellationToken);
         if (state is null)
-            db.DatasetStates.Add(new DatasetState { Source = shell.StateSource, RowCount = rowCount });
+            db.DatasetStates.Add(new DatasetState { Source = shell.StateSource, RowCount = newRowCount });
         else
-            state.RowCount = rowCount;
-        await db.SaveChangesAsync(cancellationToken);
+            state.RowCount = newRowCount;
 
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return SaveResult.Succeeded();
     }
+
+    private static bool IsNewRow(ParsedRow row) =>
+        row.DatabaseId <= 0 || row.Key.StartsWith("new-", StringComparison.OrdinalIgnoreCase);
 
     private static EditableRowViewModel ToRow(int id, IReadOnlyList<EditableFieldDefinitionViewModel> columns,
         params string[] values)

@@ -10,7 +10,11 @@ using MBBSFMetricsDashboard.Services;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
 
-builder.Services.Configure<FormOptions>(options => options.ValueCountLimit = 50_000);
+// The admin Edit Data form falls back to posting every row as individual form
+// values, so the default limit of 1024 rejected real Coursera exports with an
+// HTTP 400 ("Form value count limit exceeded"). The JSON save path avoids this
+// limit, but the ceiling is still configurable for the no-JavaScript fallback.
+builder.Services.Configure<FormOptions>(builder.Configuration.GetSection("Form"));
 builder.Services.AddDbContext<DashboardDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Dashboard")));
 builder.Services.AddScoped<DashboardViewModelService>();
