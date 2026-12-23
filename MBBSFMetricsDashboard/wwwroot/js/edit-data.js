@@ -156,13 +156,30 @@
         hide(deleteModalElement);
     });
 
-    // Exit: warn when staged changes would be discarded.
+    // Exit / page navigation: warn when staged changes would be discarded.
+    function guardedNavigate(href) {
+        if (!href) return;
+        if (!dirty) { window.location.href = href; return; }
+        pendingExitHref = href;
+        show(exitModalElement);
+    }
+
     document.querySelectorAll("[data-exit-link]").forEach(function (link) {
         link.addEventListener("click", function (event) {
             if (!dirty) return;
             event.preventDefault();
             pendingExitHref = link.href;
             show(exitModalElement);
+        });
+    });
+
+    document.querySelectorAll("[data-page-link]").forEach(function (link) {
+        link.addEventListener("click", function (event) {
+            var href = link.getAttribute("href");
+            if (!href || link.closest(".disabled")) { event.preventDefault(); return; }
+            if (!dirty) return;
+            event.preventDefault();
+            guardedNavigate(href);
         });
     });
 
@@ -238,7 +255,7 @@
         var url = form.dataset.saveUrl;
 
         // No fetch support: fall back to the normal form POST. The server will
-        // apply every row because it still honors the TracksDirtyRows marker.
+        // apply every row on this page because it still honors the TracksDirtyRows marker.
         if (!url || !window.fetch) {
             form.submit();
             return;
@@ -250,6 +267,9 @@
 
         var datasetInput = form.querySelector('input[name="DatasetId"]');
         var datasetId = datasetInput ? datasetInput.value : "";
+        var page = parseInt((document.getElementById("edit-data-page") || {}).value || "1", 10);
+        var pageSize = parseInt((document.getElementById("edit-data-page-size") || {}).value || "100", 10);
+        var version = parseInt((document.getElementById("edit-data-version") || {}).value || "0", 10);
 
         setSubmitting(true);
 
@@ -257,7 +277,13 @@
             method: "POST",
             headers: headers,
             credentials: "same-origin",
-            body: JSON.stringify({ datasetId: datasetId, rows: collected.rows })
+            body: JSON.stringify({
+                datasetId: datasetId,
+                page: page,
+                pageSize: pageSize,
+                version: version,
+                rows: collected.rows
+            })
         }).then(function (response) {
             if (response.redirected) {
                 window.location.href = response.url;
@@ -268,7 +294,7 @@
                 if (text) {
                     try { data = JSON.parse(text); } catch (error) { data = {}; }
                 }
-                return { ok: response.ok, data: data };
+                return { ok: response.ok, status: response.status, data: data };
             });
         }).then(function (result) {
             if (!result) return;
@@ -284,7 +310,13 @@
             setSubmitting(false);
             showErrors(result.data, collected.elements);
             if (generalError && !generalError.textContent) {
-                generalError.textContent = "The data could not be saved. Review the highlighted fields and try again.";
+                if (result.status === 409 || (result.data && result.data.conflict)) {
+                    generalError.textContent = "This dataset changed since you loaded it. Reload the page, then re-apply your changes.";
+                } else if (result.status === 413) {
+                    generalError.textContent = "The save is too large. Save fewer changed rows at a time.";
+                } else {
+                    generalError.textContent = "The data could not be saved. Review the highlighted fields and try again.";
+                }
             }
         }).catch(function () {
             setSubmitting(false);

@@ -6,8 +6,13 @@ using MBBSFMetricsDashboard.Models;
 namespace MBBSFMetricsDashboard.Services;
 
 // Reads and writes the raw rows behind the dashboard for the admin edit view.
-public sealed class DashboardDataEditService(DashboardDbContext db)
+public sealed class DashboardDataEditService(DashboardDbContext db, IConfiguration configuration)
 {
+    private const int DefaultPageSize = 100;
+    private const int MaxPageSize = 500;
+    // Hard cap so a single save cannot post an unbounded number of changed rows.
+    private readonly int _maxSaveRows = Math.Clamp(configuration.GetValue("EditData:MaxSaveRows", 500), 1, 5000);
+
     private sealed record DatasetDefinition(string Name, string StateSource,
         IReadOnlyList<EditableFieldDefinitionViewModel> Fields);
 
@@ -52,15 +57,38 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
         };
     }
 
-    public async Task<EditDataViewModel?> BuildAsync(string? datasetId, CancellationToken cancellationToken = default)
+    public static (int Page, int PageSize) NormalizePaging(int page, int pageSize)
+    {
+        var size = pageSize <= 0 ? DefaultPageSize : Math.Min(pageSize, MaxPageSize);
+        var p = page <= 0 ? 1 : page;
+        return (p, size);
+    }
+
+    public async Task<EditDataViewModel?> BuildAsync(string? datasetId, int page = 1, int pageSize = DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
         var model = CreateShell(datasetId);
         if (model is null) return null;
 
-        model.Rows = datasetId switch
+        var (p, size) = NormalizePaging(page, pageSize);
+        model.Page = p;
+        model.PageSize = size;
+
+        var state = await db.DatasetStates.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Source == model.StateSource, cancellationToken);
+        model.Version = state?.Version ?? 0;
+
+        var total = await CountAsync(datasetId!, cancellationToken);
+        model.TotalRows = total;
+        var totalPages = model.TotalPages;
+        if (model.Page > totalPages) model.Page = totalPages;
+        var skip = (model.Page - 1) * model.PageSize;
+
+        model.Rows = datasetId!.ToLowerInvariant() switch
         {
             "coursera" => (await db.CourseraRecords.AsNoTracking()
-                                .OrderBy(row => row.StudentName).ThenBy(row => row.CourseName)
+                                .OrderBy(row => row.StudentName).ThenBy(row => row.CourseName).ThenBy(row => row.Id)
+                                .Skip(skip).Take(model.PageSize)
                                 .ToListAsync(cancellationToken))
                 .Select(row => ToRow(row.Id, model.Columns,
                     row.StudentName, row.CourseName,
@@ -68,13 +96,15 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     row.CompletionPercent.ToString(CultureInfo.InvariantCulture)))
                 .ToList(),
             "google-forms" => (await db.GoogleFormsContacts.AsNoTracking()
-                                    .OrderBy(row => row.MenteeName).ThenBy(row => row.MentorName)
+                                    .OrderBy(row => row.MenteeName).ThenBy(row => row.MentorName).ThenBy(row => row.Id)
+                                    .Skip(skip).Take(model.PageSize)
                                     .ToListAsync(cancellationToken))
                 .Select(row => ToRow(row.Id, model.Columns,
                     row.MenteeName, row.MentorName, row.CommunicationMethod, row.AdditionalNotes))
                 .ToList(),
             "cognito" => (await db.CognitoApplicants.AsNoTracking()
-                               .OrderBy(row => row.ApplicantName)
+                               .OrderBy(row => row.ApplicantName).ThenBy(row => row.Id)
+                               .Skip(skip).Take(model.PageSize)
                                .ToListAsync(cancellationToken))
                 .Select(row => ToRow(row.Id, model.Columns,
                     row.ApplicantName, row.SchoolLocation, row.County, row.MajorOfChoice))
@@ -85,10 +115,37 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
         return model;
     }
 
+    public async Task<EditPageResponse?> GetPageAsync(string? datasetId, int page, int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var model = await BuildAsync(datasetId, page, pageSize, cancellationToken);
+        if (model is null) return null;
+        return new EditPageResponse
+        {
+            DatasetId = model.DatasetId,
+            DatasetName = model.DatasetName,
+            Page = model.Page,
+            PageSize = model.PageSize,
+            TotalRows = model.TotalRows,
+            TotalPages = model.TotalPages,
+            Version = model.Version,
+            Rows = model.Rows.Select(row => new EditPageRow
+            {
+                Key = row.Key,
+                DatabaseId = row.DatabaseId,
+                Values = row.Fields.Select(field => field.Value).ToList()
+            }).ToList()
+        };
+    }
+
     public async Task<SaveResult> SaveAsync(EditDataViewModel model, CancellationToken cancellationToken = default)
     {
         var shell = CreateShell(model.DatasetId);
         if (shell is null) return SaveResult.Failed("Unknown dataset.");
+
+        // Phase 4: bound the number of changed rows per save request.
+        if (model.Rows.Count > _maxSaveRows)
+            return SaveResult.Failed($"Too many rows in one save ({model.Rows.Count}). Save at most {_maxSaveRows} changed rows at a time.");
 
         var columns = shell.Columns;
         var errors = new List<EditFieldError>();
@@ -178,13 +235,23 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        var rowCount = key switch
+        // Phase 4: optimistic concurrency. A stale/missing version is rejected.
+        var state = await db.DatasetStates.FirstOrDefaultAsync(s => s.Source == shell.StateSource, cancellationToken);
+        if (state is null)
         {
-            "coursera" => await db.CourseraRecords.CountAsync(cancellationToken),
-            "google-forms" => await db.GoogleFormsContacts.CountAsync(cancellationToken),
-            "cognito" => await db.CognitoApplicants.CountAsync(cancellationToken),
-            _ => 0
-        };
+            // Create state row if missing (legacy DB) so versioning works going forward.
+            var count = await CountAsync(key, cancellationToken);
+            state = new DatasetState { Source = shell.StateSource, RowCount = count, Version = 0 };
+            db.DatasetStates.Add(state);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        if (model.Version != state.Version)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return SaveResult.Conflict($"This dataset was changed by someone else (your version {model.Version}, current {state.Version}). Reload the page to see the latest data, then re-apply your changes.");
+        }
+
+        var rowCount = await CountAsync(key, cancellationToken);
 
         var deletedCount = 0;
         if (idsToDelete.Count > 0)
@@ -249,6 +316,7 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     }
                     else if (!courseraById.TryGetValue(row.DatabaseId, out coursera!))
                     {
+                        await transaction.RollbackAsync(cancellationToken);
                         return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
                     }
                     coursera.StudentName = row.Values[0].Trim();
@@ -267,6 +335,7 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     }
                     else if (!googleFormsById.TryGetValue(row.DatabaseId, out contact!))
                     {
+                        await transaction.RollbackAsync(cancellationToken);
                         return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
                     }
                     contact.MenteeName = row.Values[0].Trim();
@@ -285,6 +354,7 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
                     }
                     else if (!cognitoById.TryGetValue(row.DatabaseId, out applicant!))
                     {
+                        await transaction.RollbackAsync(cancellationToken);
                         return SaveResult.Failed("A row no longer exists. Reload the page and try again.");
                     }
                     applicant.ApplicantName = row.Values[0].Trim();
@@ -296,16 +366,32 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
         }
 
         // Data rows and dataset state now commit together in a single SaveChanges.
-        var newRowCount = rowCount - deletedCount + insertedCount;
-        var state = await db.DatasetStates.FindAsync([shell.StateSource], cancellationToken);
-        if (state is null)
-            db.DatasetStates.Add(new DatasetState { Source = shell.StateSource, RowCount = newRowCount });
-        else
-            state.RowCount = newRowCount;
+        state.RowCount = rowCount - deletedCount + insertedCount;
+        state.Version += 1;
 
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return SaveResult.Succeeded();
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return SaveResult.Conflict("This dataset was changed by someone else while you were saving. Reload the page to see the latest data, then re-apply your changes.");
+        }
+
+        return SaveResult.Succeeded(state.Version);
+    }
+
+    private async Task<int> CountAsync(string datasetId, CancellationToken cancellationToken)
+    {
+        return datasetId.ToLowerInvariant() switch
+        {
+            "coursera" => await db.CourseraRecords.CountAsync(cancellationToken),
+            "google-forms" => await db.GoogleFormsContacts.CountAsync(cancellationToken),
+            "cognito" => await db.CognitoApplicants.CountAsync(cancellationToken),
+            _ => 0
+        };
     }
 
     private static bool IsNewRow(ParsedRow row) =>
@@ -331,9 +417,11 @@ public sealed class DashboardDataEditService(DashboardDbContext db)
 
 public sealed record EditFieldError(int RowIndex, int FieldIndex, string Message);
 
-public sealed record SaveResult(bool Success, IReadOnlyList<EditFieldError> Errors, string? GeneralError = null)
+public sealed record SaveResult(bool Success, IReadOnlyList<EditFieldError> Errors, string? GeneralError = null,
+    bool IsConflict = false, int? NewVersion = null)
 {
-    public static SaveResult Succeeded() => new(true, []);
+    public static SaveResult Succeeded(int? newVersion = null) => new(true, [], null, false, newVersion);
     public static SaveResult Failed(IReadOnlyList<EditFieldError> errors) => new(false, errors);
     public static SaveResult Failed(string generalError) => new(false, [], generalError);
+    public static SaveResult Conflict(string message) => new(false, [], message, true);
 }

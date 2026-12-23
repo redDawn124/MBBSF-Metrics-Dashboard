@@ -19,6 +19,15 @@ public class EditDataViewModel
     // existing rows can be skipped. When false (for example, a no-JavaScript
     // form post) every existing row is treated as changed.
     public bool TracksDirtyRows { get; set; }
+
+    // Phase 3/4: server-side paging keeps each page/request bounded.
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 100;
+    public int TotalRows { get; set; }
+    public int TotalPages => PageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling(TotalRows / (double)PageSize));
+
+    // Optimistic concurrency token from DatasetState.Version.
+    public int Version { get; set; }
 }
 
 public class EditableFieldDefinitionViewModel
@@ -54,6 +63,10 @@ public class EditableFieldViewModel
 public class EditSaveRequest
 {
     public string DatasetId { get; set; } = string.Empty;
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 100;
+    // Must match the dataset version the client loaded; stale saves are rejected.
+    public int Version { get; set; }
     public List<EditSaveRow> Rows { get; set; } = [];
 }
 
@@ -62,5 +75,25 @@ public class EditSaveRow
     public string Key { get; set; } = string.Empty;
     public int DatabaseId { get; set; }
     public bool IsDeleted { get; set; }
+    public List<string> Values { get; set; } = [];
+}
+
+// Server-side paged read contract (Phase 3/4).
+public class EditPageResponse
+{
+    public string DatasetId { get; set; } = string.Empty;
+    public string DatasetName { get; set; } = string.Empty;
+    public int Page { get; set; }
+    public int PageSize { get; set; }
+    public int TotalRows { get; set; }
+    public int TotalPages { get; set; }
+    public int Version { get; set; }
+    public List<EditPageRow> Rows { get; set; } = [];
+}
+
+public class EditPageRow
+{
+    public string Key { get; set; } = string.Empty;
+    public int DatabaseId { get; set; }
     public List<string> Values { get; set; } = [];
 }

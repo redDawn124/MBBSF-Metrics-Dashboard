@@ -15,4 +15,9 @@ public sealed class DatasetState
     public string? LastFileName { get; set; }
 
     public int RowCount { get; set; }
+
+    // Incremented on every successful edit/save. Clients send this back so the
+    // server can reject stale writes (Phase 4 concurrency / conflict guard).
+    [ConcurrencyCheck]
+    public int Version { get; set; }
 }

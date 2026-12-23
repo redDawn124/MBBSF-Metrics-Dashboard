@@ -100,6 +100,10 @@ namespace MBBSFMetricsDashboard.Data.Migrations
                     b.Property<int>("RowCount")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Source");
 
                     b.ToTable("DatasetStates", (string)null);
