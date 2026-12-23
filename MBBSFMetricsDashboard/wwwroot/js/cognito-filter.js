@@ -148,14 +148,42 @@
         }
     }
 
+    function readState(form) {
+        var state = {};
+        new FormData(form).forEach(function (value, key) {
+            if (typeof value === "string" && value.trim() !== "") {
+                state[key] = value.trim();
+            }
+        });
+        return state;
+    }
+
+    function matchingOptionValue(select, value) {
+        var match = Array.prototype.slice.call(select.options).find(function (option) {
+            return option.value.toLowerCase() === String(value).toLowerCase();
+        });
+        return match ? match.value : "";
+    }
+
+    function applyFormState(form, values) {
+        values = values || {};
+        var county = form.querySelector("[data-cognito-county]");
+        var major = form.querySelector("[data-cognito-major]");
+        if (county) county.value = matchingOptionValue(county, values.county || "");
+        if (major) major.value = matchingOptionValue(major, values.major || "");
+    }
+
     async function applyFilters(form, closeOnSuccess) {
         var pane = form.closest(".tab-pane");
+        var datasetId = pane.dataset.datasetId || "cognito";
         var submitButton = form.querySelector("button[type='submit']");
         var clearButton = form.querySelector("[data-cognito-filter-clear]");
         var query = new URLSearchParams();
+        var appliedState = {};
         new FormData(form).forEach(function (value, key) {
             if (typeof value === "string" && value.trim() !== "") {
                 query.set(key, value.trim());
+                appliedState[key] = value.trim();
             }
         });
 
@@ -183,11 +211,16 @@
             updateSummary(pane, result.summary);
             renderTable(pane, result.table, result.hasResults);
             renderCharts(pane, result.charts, result.hasResults);
+            if (window.DashboardFilterState) {
+                window.DashboardFilterState.setApplied(datasetId, appliedState);
+            }
             if (closeOnSuccess) {
                 closeFilter(form);
             }
+            return true;
         } catch (error) {
             setError(form, error instanceof Error ? error.message : "The filters could not be applied. Please try again.");
+            return false;
         } finally {
             if (submitButton) submitButton.disabled = false;
             if (clearButton) clearButton.disabled = false;
@@ -260,9 +293,16 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         document.querySelectorAll("[data-cognito-filter]").forEach(function (form) {
+            var pane = form.closest(".tab-pane");
+            var datasetId = pane.dataset.datasetId || "cognito";
             var countySelect = form.querySelector("[data-cognito-county]");
             var schoolField = form.querySelector("[data-cognito-school-field]");
             var schoolSelect = form.querySelector("[data-cognito-school]");
+            var saved = window.DashboardFilterState &&
+                window.DashboardFilterState.getRestoreState(datasetId);
+            if (window.DashboardFilterState) {
+                window.DashboardFilterState.setApplied(datasetId, saved || {});
+            }
 
             countySelect.addEventListener("change", function () {
                 loadSchools(form, countySelect.value, schoolSelect, schoolField);
@@ -277,6 +317,36 @@
                 loadSchools(form, "", schoolSelect, schoolField);
                 applyFilters(form, false);
             });
+
+            if (!saved) return;
+
+            function resetRestoredState() {
+                setError(form, "");
+                applyFormState(form, {});
+                loadSchools(form, "", schoolSelect, schoolField);
+                if (window.DashboardFilterState) {
+                    window.DashboardFilterState.setApplied(datasetId, {});
+                }
+            }
+
+            function applyRestoredState() {
+                if (Object.keys(readState(form)).length === 0) return;
+                applyFilters(form, false).then(function (applied) {
+                    if (!applied) resetRestoredState();
+                });
+            }
+
+            applyFormState(form, saved);
+            var restoredCounty = countySelect.value;
+            if (restoredCounty) {
+                loadSchools(form, restoredCounty, schoolSelect, schoolField).then(function () {
+                    if (countySelect.value !== restoredCounty) return;
+                    schoolSelect.value = matchingOptionValue(schoolSelect, saved.school || "");
+                    applyRestoredState();
+                });
+            } else {
+                applyRestoredState();
+            }
         });
     });
 })();

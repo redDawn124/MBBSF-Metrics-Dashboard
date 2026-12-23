@@ -127,12 +127,38 @@
         if (window.DashboardCharts) window.DashboardCharts.resizeIn(pane);
     }
 
+    function readState(form) {
+        var sort = form.querySelector("[name='courseraSort']:checked");
+        return {
+            course: form.querySelector("[name='course']").value,
+            courseraSort: sort ? sort.value : ""
+        };
+    }
+
+    function applyFormState(form, values) {
+        if (!values) return;
+        var courseSelect = form.querySelector("[name='course']");
+        if (values.course) {
+            var matchingCourse = Array.prototype.slice.call(courseSelect.options).find(function (option) {
+                return option.value.toLowerCase() === String(values.course).toLowerCase();
+            });
+            if (matchingCourse) courseSelect.value = matchingCourse.value;
+        }
+        if (values.courseraSort) {
+            var sorts = form.querySelectorAll("[name='courseraSort']");
+            Array.prototype.forEach.call(sorts, function (input) {
+                input.checked = input.value === values.courseraSort;
+            });
+        }
+    }
+
     async function applyFilters(form, closeOnSuccess) {
-        if (!form.reportValidity()) return;
+        if (!form.reportValidity()) return false;
 
         var requestId = (Number(form.dataset.filterRequestId) || 0) + 1;
         form.dataset.filterRequestId = String(requestId);
         var pane = form.closest(".tab-pane");
+        var datasetId = pane.dataset.datasetId || "coursera";
         var submitButton = form.querySelector("button[type='submit']");
         var course = form.querySelector("[name='course']").value;
         var sort = form.querySelector("[name='courseraSort']:checked").value;
@@ -157,7 +183,7 @@
             }
 
             var result = await response.json();
-            if (form.dataset.filterRequestId !== String(requestId)) return;
+            if (form.dataset.filterRequestId !== String(requestId)) return false;
             pane.querySelector("[data-coursera-selected-course]").textContent = result.selectedCourse;
             var values = {
                 studentsEnrolled: result.kpis.studentsEnrolled,
@@ -170,11 +196,17 @@
             updateSummary(pane, result.summary);
             renderTable(pane, result.table, result.hasResults);
             renderCharts(pane, result.charts, result.hasResults);
+            if (window.DashboardFilterState) {
+                window.DashboardFilterState.setApplied(datasetId, { course: course, courseraSort: sort });
+            }
             if (closeOnSuccess) closeFilter(form);
+            return true;
         } catch (error) {
             if (form.dataset.filterRequestId === String(requestId)) {
                 setError(form, error instanceof Error ? error.message : "The Coursera filters could not be applied. Please try again.");
+                return false;
             }
+            return false;
         } finally {
             if (form.dataset.filterRequestId === String(requestId)) {
                 submitButton.disabled = false;
@@ -184,12 +216,43 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         document.querySelectorAll("[data-coursera-filter]").forEach(function (form) {
+            var pane = form.closest(".tab-pane");
+            var datasetId = pane.dataset.datasetId || "coursera";
+            var initialState = readState(form);
+            var saved = window.DashboardFilterState &&
+                window.DashboardFilterState.getRestoreState(datasetId);
+            var hasSavedState = Boolean(saved && (saved.course || saved.courseraSort));
+            if (window.DashboardFilterState) {
+                window.DashboardFilterState.setApplied(datasetId, hasSavedState ? saved : initialState);
+            }
+
             form.addEventListener("submit", function (event) {
                 event.preventDefault();
                 applyFilters(form, true);
             });
             form.querySelector("[name='course']").addEventListener("change", function () {
                 applyFilters(form, false);
+            });
+
+            if (!hasSavedState) return;
+
+            applyFormState(form, saved);
+            var courseSelect = form.querySelector("[name='course']");
+            if (!courseSelect.value || courseSelect.disabled) {
+                applyFormState(form, initialState);
+                if (window.DashboardFilterState) {
+                    window.DashboardFilterState.setApplied(datasetId, initialState);
+                }
+                return;
+            }
+
+            applyFilters(form, false).then(function (applied) {
+                if (applied) return;
+                setError(form, "");
+                applyFormState(form, initialState);
+                if (window.DashboardFilterState) {
+                    window.DashboardFilterState.setApplied(datasetId, initialState);
+                }
             });
         });
     });

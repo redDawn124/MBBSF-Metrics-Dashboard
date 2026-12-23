@@ -22,7 +22,7 @@
             var source = Model.Sources[i];
             var isActive = source.Id == Model.ActiveTabId;
             <div class="tab-pane fade @(isActive ? "show active" : null)" id="@(source.Id)-pane" role="tabpanel"
-                 aria-labelledby="@(source.Id)-tab" tabindex="0">
+                 aria-labelledby="@(source.Id)-tab" tabindex="0" data-dataset-id="@source.Id">
                 <div id="@source.Id-dashboard-view">
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <button type="button" class="btn btn-outline-secondary" data-filter-open
@@ -36,7 +36,7 @@
                         @if (Model.CanEdit)
                         {
                             <a asp-controller="EditData" asp-action="Index" asp-route-dataset="@source.Id"
-                               class="btn btn-outline-primary">Edit Data</a>
+                               class="btn btn-outline-primary" data-edit-data-link>Edit Data</a>
                         }
                     </div>
 

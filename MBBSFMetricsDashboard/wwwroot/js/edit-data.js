@@ -276,7 +276,8 @@
             if (result.ok && result.data && result.data.success) {
                 dirty = false;
                 window.location.href = result.data.redirectUrl ||
-                    ("/Admin/Dashboard?tab=" + encodeURIComponent(datasetId));
+                    form.dataset.dashboardUrl ||
+                    ("/Admin/Dashboard?activeTab=" + encodeURIComponent(datasetId) + "&restoreFilters=1");
                 return;
             }
 

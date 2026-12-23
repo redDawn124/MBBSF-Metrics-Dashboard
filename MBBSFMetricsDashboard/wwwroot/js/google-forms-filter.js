@@ -200,18 +200,57 @@
         }
     }
 
+    function readState(form) {
+        var state = {};
+        new FormData(form).forEach(function (value, key) {
+            if (typeof value === "string" && value.trim() !== "") {
+                state[key] = value.trim();
+            }
+        });
+        return state;
+    }
+
+    function matchingOptionValue(select, value) {
+        var match = Array.prototype.slice.call(select.options).find(function (option) {
+            return option.value.toLowerCase() === String(value).toLowerCase();
+        });
+        return match ? match.value : "";
+    }
+
+    function applyFormState(form, values) {
+        values = values || {};
+        var mentor = form.querySelector("[name='mentor']");
+        var method = form.querySelector("[name='communicationMethod']");
+        var frequency = form.querySelector("[name='frequency']");
+
+        if (mentor) mentor.value = matchingOptionValue(mentor, values.mentor || "");
+        if (method) method.value = matchingOptionValue(method, values.communicationMethod || "");
+        if (frequency) {
+            var count = values.frequency === undefined || values.frequency === null
+                ? ""
+                : String(values.frequency).trim();
+            var numericCount = Number(count);
+            frequency.value = count !== "" && Number.isInteger(numericCount) && numericCount >= 0
+                ? String(numericCount)
+                : "";
+        }
+    }
+
     async function applyFilters(form, closeOnSuccess) {
         if (!form.reportValidity()) {
-            return;
+            return false;
         }
 
         var pane = form.closest(".tab-pane");
+        var datasetId = pane.dataset.datasetId || "google-forms";
         var submitButton = form.querySelector("button[type='submit']");
         var clearButton = form.querySelector("[data-filter-clear]");
         var query = new URLSearchParams();
+        var appliedState = {};
         new FormData(form).forEach(function (value, key) {
             if (typeof value === "string" && value.trim() !== "") {
                 query.set(key, value.trim());
+                appliedState[key] = value.trim();
             }
         });
 
@@ -246,11 +285,16 @@
             updateSummary(pane, result.summary);
             renderTable(pane, result.table, result.hasResults);
             renderCharts(pane, result.charts, result.hasResults);
+            if (window.DashboardFilterState) {
+                window.DashboardFilterState.setApplied(datasetId, appliedState);
+            }
             if (closeOnSuccess) {
                 closeFilter(form);
             }
+            return true;
         } catch (error) {
             setError(form, error instanceof Error ? error.message : "The filters could not be applied. Please try again.");
+            return false;
         } finally {
             if (submitButton) {
                 submitButton.disabled = false;
@@ -263,6 +307,14 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         document.querySelectorAll("[data-google-forms-filter]").forEach(function (form) {
+            var pane = form.closest(".tab-pane");
+            var datasetId = pane.dataset.datasetId || "google-forms";
+            var saved = window.DashboardFilterState &&
+                window.DashboardFilterState.getRestoreState(datasetId);
+            if (window.DashboardFilterState) {
+                window.DashboardFilterState.setApplied(datasetId, saved || {});
+            }
+
             form.addEventListener("submit", function (event) {
                 event.preventDefault();
                 applyFilters(form, true);
@@ -280,6 +332,25 @@
                     applyFilters(form, false);
                 });
             }
+
+            if (!saved) return;
+
+            applyFormState(form, saved);
+            if (Object.keys(readState(form)).length === 0) {
+                if (window.DashboardFilterState) {
+                    window.DashboardFilterState.setApplied(datasetId, {});
+                }
+                return;
+            }
+
+            applyFilters(form, false).then(function (applied) {
+                if (applied) return;
+                setError(form, "");
+                applyFormState(form, {});
+                if (window.DashboardFilterState) {
+                    window.DashboardFilterState.setApplied(datasetId, {});
+                }
+            });
         });
     });
 })();

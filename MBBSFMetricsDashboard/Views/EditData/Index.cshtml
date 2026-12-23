@@ -16,12 +16,13 @@
 <div class="d-flex flex-wrap gap-2 mb-3">
     <button type="button" class="btn btn-outline-primary" data-add-row-open>Add Data</button>
     <button type="submit" form="edit-data-form" class="btn btn-primary">Save</button>
-    <a asp-controller="Admin" asp-action="Dashboard" asp-route-tab="@Model.DatasetId"
-       class="btn btn-outline-secondary" data-exit-link>Exit</a>
+    <a asp-controller="Admin" asp-action="Dashboard" asp-route-activeTab="@Model.DatasetId"
+       asp-route-restoreFilters="1" class="btn btn-outline-secondary" data-exit-link>Exit</a>
 </div>
 
 <form asp-action="Save" method="post" id="edit-data-form" data-next-row-index="@nextRowIndex"
-      data-save-url="@Url.Action("SaveJson", "EditData")">
+      data-save-url="@Url.Action("SaveJson", "EditData")"
+      data-dashboard-url="@Url.Action("Dashboard", "Admin", new { activeTab = Model.DatasetId, restoreFilters = "1" })">
     @Html.AntiForgeryToken()
     <input type="hidden" asp-for="DatasetId" />
     <input type="hidden" asp-for="DatasetName" />
@@ -96,8 +97,8 @@
     </section>
 
     <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
-        <a asp-controller="Admin" asp-action="Dashboard" asp-route-tab="@Model.DatasetId"
-           class="btn btn-outline-secondary" data-exit-link>Exit</a>
+        <a asp-controller="Admin" asp-action="Dashboard" asp-route-activeTab="@Model.DatasetId"
+           asp-route-restoreFilters="1" class="btn btn-outline-secondary" data-exit-link>Exit</a>
         <button type="submit" class="btn btn-primary">Save</button>
     </div>
 </form>

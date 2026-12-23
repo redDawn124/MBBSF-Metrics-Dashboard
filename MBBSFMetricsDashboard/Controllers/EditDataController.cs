@@ -33,7 +33,7 @@ public class EditDataController(DashboardDataEditService data) : Controller
         }
 
         TempData["EditDataMessage"] = $"{model.DatasetName} data saved.";
-        return RedirectToAction("Dashboard", "Admin", new { tab = model.DatasetId });
+        return Redirect(DashboardUrl(model.DatasetId));
     }
 
     // JSON save path used by the edit page. It receives only changed rows,
@@ -92,9 +92,13 @@ public class EditDataController(DashboardDataEditService data) : Controller
         return Ok(new
         {
             success = true,
-            redirectUrl = Url.Action("Dashboard", "Admin", new { tab = model.DatasetId })
+            redirectUrl = DashboardUrl(model.DatasetId)
         });
     }
+
+    private string DashboardUrl(string datasetId) =>
+        Url.Action("Dashboard", "Admin", new { activeTab = datasetId, restoreFilters = "1" })
+        ?? "/Admin/Dashboard";
 
     private IActionResult InvalidModel(EditDataViewModel model)
     {
